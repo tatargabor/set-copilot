@@ -1,0 +1,27 @@
+#!/bin/sh
+# Installed by set-leakscan --install-claude-gate. Rewritten by a re-run.
+#
+# Claude Code PreToolUse (Bash) leak gate, wired with "onFailure": "block".
+# Argument: the tree's own leak hook (default set-hook-leakscan). The entry in
+# .claude/settings.json names it.
+# Hook found on this machine: run it and return its verdict.
+# Hook missing: refuse a git commit or push (it cannot be scanned), allow the
+# rest, so a clone on a machine without the tool still works. A DIFFERENT gate
+# is never substituted: its policy is not the tree's policy.
+in=$(cat)
+[ $# -gt 0 ] || set -- set-hook-leakscan
+want=$1
+g=$(command -v "$want" 2>/dev/null)
+[ -n "$g" ] || { [ -x "$HOME/.local/bin/$want" ] && g="$HOME/.local/bin/$want"; }
+if [ -n "$g" ]; then
+  printf '%s' "$in" | "$g"
+  exit $?
+fi
+cmd=$(printf '%s' "$in" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=$in
+case "$cmd" in
+  *git*commit*|*git*push*)
+    echo "leak gate: $want is not installed on this machine, so this git commit/push cannot be scanned." >&2
+    echo "Install the tool that provides it (set-core provides set-hook-leakscan), or ask the repository owner." >&2
+    exit 2 ;;
+esac
+exit 0
