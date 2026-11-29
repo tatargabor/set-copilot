@@ -31,6 +31,14 @@
  *    so, because a command that quietly never happened is indistinguishable from one the
  *    engine never heard, and the operator would debug the microphone.
  *
+ * 4. **Only an ADDRESS opens a command** (command-trigger-precision). In a meeting about the copilot its
+ *    own name is ordinary speech, and a remote participant's "start … stop" is ordinary
+ *    speech too: one recorded meeting logged 16 false openings and no real command.
+ *    So an opener counts only on a configured channel (default: the operator's mic) and
+ *    only where it BEGINS an utterance — nothing but punctuation before it since that
+ *    speaker's last sentence end or last pause. "Copilot, draw …" opens; "…when the
+ *    copilot started" does not.
+ *
  * Matching is accent- and case-insensitive over Unicode letters, so "CSINÁLD", "csinald"
  * and "Csináld" are one marker; the extracted instruction keeps the speaker's own text,
  * accents and all. Markers match as whole words: "restart" never opens a command, and an
@@ -49,6 +57,12 @@ export interface FastLaneConfig {
   maxSpanMs: number;
   /** An open span longer than this many characters is abandoned. */
   maxChars: number;
+  /** Speakers (channels) that may open a command. Any other speaker is ignored entirely. */
+  channels: string[];
+  /** When true, an opener counts only at the start of an utterance. */
+  utteranceStart: boolean;
+  /** A same-speaker gap at least this long (speech time, ms) starts a new utterance. */
+  utterancePauseMs: number;
 }
 
 export type FastLaneEvent =
@@ -124,6 +138,8 @@ export class FastLane {
   private readonly pending: Record<string, string> = {};
   /** The open span, per speaker. At most one — a second opener restarts it. */
   private readonly open: Record<string, Span | undefined> = {};
+  /** Speech time of the speaker's previous piece — the pause clock for utterance starts. */
+  private readonly lastTs: Record<string, number> = {};
   /**
    * When the pending buffer ends in an opener not yet confirmed by a boundary: the `ts` and
    * clock of the piece it arrived in. A confirmed span starts THERE — where the word was said,
@@ -146,7 +162,13 @@ export class FastLane {
    */
   feed(speaker: string, text: string, ts: number, now: number): FastLaneEvent[] {
     if (!this.cfg.enabled || !text) return [];
+    // A channel that may not address the copilot touches no state at all: a remote
+    // participant can never be the operator, and a COMPLETED false command is executed.
+    if (!this.cfg.channels.includes(speaker)) return [];
     const span = this.open[speaker];
+    const prevTs = this.lastTs[speaker];
+    this.lastTs[speaker] = ts;
+
     if (span) {
       span.text += text;
       return this.settle(speaker, ts, now);
@@ -154,13 +176,17 @@ export class FastLane {
 
     // No span open: watch for an opener. The pending buffer is bounded so a meeting
     // with no command in it never grows memory — a marker is a word, not a paragraph.
-    const buf = (this.pending[speaker] ?? "") + text;
-    const folded = fold(buf);
-    const opens = findAny(folded, this.cfg.start, false);
+    // A pause is an utterance boundary: what was said before it cannot precede an opener.
+    // An opener still held across the pause stays, and the pause is the boundary it waited for.
+    const paused = this.cfg.utteranceStart && prevTs !== undefined && ts - prevTs >= this.cfg.utterancePauseMs;
+    const before = this.pending[speaker] ?? "";
+    const buf = (paused ? (this.held[speaker] ? before + " " : "") : before) + text;
+    const opens = this.opener(buf, false);
     if (opens >= 0) {
       const at = this.held[speaker] ?? { ts, now };
       this.held[speaker] = undefined;
-      this.open[speaker] = { text: cutAfterMarker(buf, this.cfg.start), startTs: at.ts, openedAt: at.now };
+      const rest = this.cfg.utteranceStart ? buf.slice(opens) : cutAfterMarker(buf, this.cfg.start);
+      this.open[speaker] = { text: rest, startTs: at.ts, openedAt: at.now };
       this.pending[speaker] = "";
       // The opener and closer can arrive in the SAME piece ("copilot rajzolj csináld"),
       // and a held opener is confirmed by a piece that may already be long or late — so the
@@ -171,10 +197,22 @@ export class FastLane {
     // An opener the buffer ENDS with is held, not matched: remember where it was said.
     // Re-derived from the whole buffer every piece, so a suffix token (`ot`) that continues
     // the word clears it again.
-    if (findAny(folded, this.cfg.start, true) >= 0) this.held[speaker] ??= { ts, now };
+    if (this.opener(buf, true) >= 0) this.held[speaker] ??= { ts, now };
     else this.held[speaker] = undefined;
-    this.pending[speaker] = trimPending(buf);
+    // Truncating must not manufacture an utterance start: a tail that happens to begin
+    // with the marker was preceded by speech, so a placeholder word stands in for it.
+    this.pending[speaker] = buf.length > MAX_PENDING ? MID_SPEECH + trimPending(buf) : buf;
     return [];
+  }
+
+  /**
+   * Where an opener counts in this buffer: the raw index just past it, or -1. Without
+   * utterance starts any index >= 0 only says one is there.
+   */
+  private opener(buf: string, endIsBoundary: boolean): number {
+    return this.cfg.utteranceStart
+      ? utteranceOpener(buf, this.cfg.start, endIsBoundary)
+      : findAny(fold(buf), this.cfg.start, endIsBoundary) >= 0 ? 0 : -1;
   }
 
   /**
@@ -200,7 +238,9 @@ export class FastLane {
         : null;
     if (!reason) return [];
     this.open[speaker] = undefined;
-    this.pending[speaker] = "";
+    // The speaker is mid-speech when a cap fires: their next word is not an
+    // utterance start, so the buffer must not look like one.
+    this.pending[speaker] = MID_SPEECH;
     return [{ kind: "abandoned", speaker, partial: span.text.trim(), reason, startTs: span.startTs, ts }];
   }
 
@@ -221,6 +261,36 @@ export class FastLane {
 
 /** Enough to hold any plausible marker plus the fragments around it. */
 const MAX_PENDING = 200;
+
+/**
+ * A placeholder word standing for speech the buffer no longer holds. Prefixed where the
+ * buffer is reset or truncated MID-utterance, so an opener right after it is correctly
+ * read as mid-sentence. Any letter works; it never reaches an instruction's text.
+ */
+const MID_SPEECH = "x ";
+
+/**
+ * The raw index just past the first start marker that BEGINS an utterance, or -1.
+ *
+ * "Begins" means no letter or digit between the last sentence terminator before it and
+ * the marker itself — punctuation and whitespace ("…kész. — Copilot,") do not count.
+ * Raw words are walked and folded one by one, as `sliceAtMarker` does, so the index is a
+ * raw one. A marker said mid-sentence is skipped, not fatal: the same buffer may still
+ * hold a sentence-initial one further on. `endIsBoundary` means what it means in `findWord`.
+ */
+function utteranceOpener(raw: string, markers: string[], endIsBoundary: boolean): number {
+  const folded = markers.map((m) => fold(m).trim()).filter(Boolean);
+  const re = /[\p{L}\p{N}]+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    if (!folded.includes(fold(m[0]).trim())) continue;
+    if (!endIsBoundary && m.index + m[0].length >= raw.length) continue;
+    const before = raw.slice(0, m.index);
+    const sentenceEnd = Math.max(before.lastIndexOf("."), before.lastIndexOf("?"), before.lastIndexOf("!"));
+    if (!/[\p{L}\p{N}]/u.test(before.slice(sentenceEnd + 1))) return m.index + m[0].length;
+  }
+  return -1;
+}
 
 /**
  * Keep the last `MAX_PENDING` characters — cut on a word boundary. A slice that starts inside

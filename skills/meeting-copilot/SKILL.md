@@ -104,10 +104,10 @@ It contains: `decisions`, `deferred`, `cards` (per-entity quirks), `domainFaq`, 
 
 ONE ordinary Bash call (NOT `run_in_background`) — `--detach` starts the capture in its own
 session and returns in about two seconds; the capture plays the rising tone by itself when the
-mic is live, and self-stops after 4 hours (no separate timer or beep step):
+mic is live, and self-stops after 6 hours (no separate timer or beep step):
 
 ```bash
-SET_COPILOT_DIR="$PWD/.set/copilot/${CLAUDE_CODE_SESSION_ID:-shared}" npx set-copilot capture --max-minutes 240 --detach
+SET_COPILOT_DIR="$PWD/.set/copilot/${CLAUDE_CODE_SESSION_ID:-shared}" npx set-copilot capture --max-minutes 360 --detach
 ```
 
 **Never start the capture (or the wall) as a `run_in_background` command.** The harness kills
