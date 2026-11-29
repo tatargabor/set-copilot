@@ -151,9 +151,12 @@ The runtime compacts an IDLE session by itself. This is documented as *idle comp
 the last request, so no size threshold can come before it. Measured 2026-11-23: about 35 % of one product
 family's auto compactions, and every one under 250k, were idle compactions.
 
-So the watcher also acts on time. A session whose turn has ended, has had no request for
-`--idle-minutes` (default 48), and holds at least `--idle-floor` tokens (default 200 000) is treated like
-this:
+So the watcher also acts on time. A session whose turn has ended and has had no request for
+`--idle-minutes` (default 48) is treated like this — the floor it must hold depends on what it has
+already paid: `--idle-floor` tokens (default 200 000) unarmed, but only `--armed-idle-floor` tokens
+(also 200 000 by default) once its handoff is written and fresh, because that cost is already paid
+(B-270: a fresh-markered 267k session under a watcher's `--idle-floor 300000` was held for ever and
+cold-wrote its whole context at the cache TTL):
 
 - **Unarmed:** `/handoff` is typed once, through the same `.handoff-nudged-<session8>` record. Its
   trigger word `warm-idle` makes the handoff that answers it clear at once.

@@ -1,7 +1,7 @@
 {
   "version": 2,
   "_help": "Written by `set-project init`. 'files' maps a project-relative path to the sha256 of the content set-core deployed there; a file whose hash still matches is treated as untouched and may be updated, one that differs belongs to the project and is left alone. 'tombstones' lists paths the project deleted on purpose — set-core will not recreate them. To accept the framework version of a tombstoned path again, remove its entry from the 'tombstones' list and re-run the init.",
-  "updated": "2026-11-28T21:16:31+00:00",
+  "updated": "2026-11-29T00:46:35+00:00",
   "files": {
     ".claude/agents/code-reviewer.md": "b011204625d57a3bbd8d115f6a30ff19bed46aed82411542498cc33fd2dfd4a6",
     ".claude/agents/openspec-verifier.md": "0b13081d77e26ad94cfdf327570170b6fffd82dd5264ef479e243cbcb114452a",
@@ -16,10 +16,11 @@
     ".claude/commands/set/todo.md": "d06b0e615f35386b5e11a14490af8aa7fa23101409bd258d4063b54dd3d46720",
     ".claude/rules/set-code-quality.md": "bffb5dc829ec70375ba8818a7187e66886be8316591c3b9e0465eacb380651fc",
     ".claude/rules/set-cross-cutting-checklist.md": "363cf98253201fabcb69ac614a103a9d4eb203e61896f6cb99a598e93d46e941",
-    ".claude/rules/set-efficiency.md": "49ace63c22115faa0433c548ff71e97bf1dc8db07b06afc7555824979f8bfb9b",
+    ".claude/rules/set-efficiency.md": "6d00c2dcb7a2cb8d447ed4670750d9860ab9594d27fb6868cc975f03e97583b8",
     ".claude/rules/set-file-references.md": "8f64477895ce064aa11636aa9d6ed975f7494a7fab29945cb2af72b7c0f95e3f",
     ".claude/rules/set-git-commit-pathspec.md": "6884c79c517580626652a79cd20474d08844f247638836f35fba3cc167ed1dd5",
     ".claude/rules/set-kb-search.md": "131fd5b85d7f230f297cfe82524869a003d33fa8f265f477ad68854a200f08f6",
+    ".claude/rules/set-model-routing.md": "5c05b1843bdf95b41266af5a9dd29ada48d01dff2c287836da95253aa75ebca5",
     ".claude/rules/set-page-links.md": "2721e6ba514cb6b6bb90b1295b456c7955f71e28ab4c1d9b91db03a3cf8c97b6",
     ".claude/rules/set-project-guide.md": "5f56f90f92d125626e8e11fa4e92606984c1ef9b9c17c7c118650bc556536893",
     ".claude/rules/set-rule-hygiene.md": "ba1215c17be85864a5e1924fef84563e56da885793bd24d62259c502f7fd1348",
@@ -33,6 +34,7 @@
     ".claude/skills/set/blueprint/SKILL.md": "f5d3b7e67839738693754c88a4829d82cad77416141d890d66e6b8984f83ce52",
     ".claude/skills/set/blueprint/templates/architecture-plan.md": "a4fcbf79936d4dfdda3e07180e8098e1ffde588a61a306a729bee0a46426e163",
     ".claude/skills/set/blueprint/templates/research.md": "b64d6bb31ba3d21cb27fec0f7d26757512a021e73edf6c36fc0ad8c4941c4b2e",
+    ".claude/skills/set/efficiency-review/SKILL.md": "8384ad088a6bab9f0f08279ae04c99e4aba80dd0b867d95cd6d7ea0244499a86",
     ".claude/skills/set/glm/SKILL.md": "7e0c099052f40b7ef633aa1b42825edc4ee88df20082ab89c7f91cd37c8843db",
     ".claude/skills/set/kb/SKILL.md": "29e770ac924bb21dd2fccdf9656827e8a87ea3c2300b1186d72b08ae2f3ae08d",
     ".claude/skills/set/wave-board/SKILL.md": "916b00375dd6a8ab3373d39747651ff10d9c6fdbc95ae61945b869791e897264"
