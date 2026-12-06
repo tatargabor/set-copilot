@@ -203,6 +203,12 @@ Start the Monitor with `persistent: true` and `timeout_ms: 7200000`:
 while :; do OUT=$(SET_COPILOT_DIR="$PWD/.set/copilot/${CLAUDE_CODE_SESSION_ID:-shared}" npx set-copilot poll 60); if [ -n "$OUT" ]; then printf '%s\n' "$OUT"; fi; case "$OUT" in *capture-dead*) exit 0;; esac; done
 ```
 
+**Run the meeting copilot in its own fresh session, not in a long working thread.** Every Monitor
+event wakes this session once at its full context (measured ~255k tokens, 666 wakes/day). `poll` already
+batches ambient lines to one handover per `copilot.pollMinIntervalSec` (default 60 s; spoken commands and
+wall input are never held), but a small context is what makes each wake cheap. After a `/clear` resume
+with `set-copilot attach` (see "Resuming after a clear").
+
 Then tell the user: "🟢 Meeting Copilot active. Watching and analyzing. `/meeting-copilot stop` to finish." and END YOUR TURN — the Monitor notifications drive everything from here.
 
 **Re-arm the Monitor whenever it ends without `capture-dead`.** The harness can end a Monitor at

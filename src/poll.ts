@@ -112,7 +112,16 @@ function isSpeech(line: string): boolean {
   return line.includes('"speaker"') && !line.includes('"type":"');
 }
 
-export function pollDecision(alive: boolean, all: string[], last: number, dwell = 0): PollAction {
+export function pollDecision(
+  alive: boolean,
+  all: string[],
+  last: number,
+  dwell = 0,
+  /** Milliseconds since the previous handover; Infinity = none known (nothing is held). */
+  sinceLastEmitMs = Number.POSITIVE_INFINITY,
+  /** Ambient triggers wait until this much time has passed since the last handover. 0 = never held. */
+  minIntervalMs = 0,
+): PollAction {
   const unread = all.length > last ? filterLines(all.slice(last)) : [];
 
   if (!alive) {
@@ -122,37 +131,32 @@ export function pollDecision(alive: boolean, all: string[], last: number, dwell 
     return unread.length > 0 ? { kind: "ready", reason: "capture-gone" } : { kind: "dead" };
   }
 
-  const early =
-    unread.some(
-      (l) =>
-        l.includes('"urgency":"high"') ||
-        l.includes('"question":true') ||
-        // Addressed by name: a direct instruction must not wait behind the
-        // ambient silence gate. Safe because a transcript line is already a
-        // complete sentence — the writer flushes on `. ? !`, so the silence
-        // event is a second, redundant coherence check, worth keeping only
-        // for ambient listening where the copilot infers rather than obeys.
-        l.includes('"command":true') ||
-        // The fast lane (fast-lane.ts): a bracketed spoken instruction is complete by
-        // construction — the speaker said the closing word — so it goes over at the
-        // next 250 ms tick rather than behind the ambient gate. This is the whole
-        // point of the lane: inference is what the gate exists for, and there is none
-        // here. The abandonment is included for the same reason a reconnect is: the
-        // operator needs to know their command did not take, immediately.
-        l.includes('"type":"command"') ||
-        l.includes('"type":"command-abandoned"'),
-    ) ||
+  // Instructions: never held. A spoken command is complete by construction, and an
+  // abandonment tells the operator at once that theirs did not take.
+  const immediate = unread.some(
+    (l) =>
+      // Addressed by name: a direct instruction must not wait behind the ambient gate.
+      l.includes('"command":true') ||
+      // The fast lane (fast-lane.ts): a bracketed spoken instruction goes over at the
+      // next 250 ms tick — inference is what the gate exists for, and there is none here.
+      l.includes('"type":"command"') ||
+      l.includes('"type":"command-abandoned"'),
+  );
+  if (immediate) return { kind: "ready", reason: "early" };
+
+  // Ambient triggers are rate-limited: each handover wakes the consuming session once at
+  // its full context (measured 666 wakes/day, ~34k weighted tokens each). Lines that
+  // arrive while held stay unread and go out together in the next batch.
+  const held = minIntervalMs > 0 && sinceLastEmitMs >= 0 && sinceLastEmitMs < minIntervalMs;
+  if (held) return { kind: "wait" };
+
+  const ambient =
+    unread.some((l) => l.includes('"urgency":"high"') || l.includes('"question":true')) ||
     (unread.some((l) => l.includes('"type":"silence"')) && unread.some((l) => l.includes('"speaker"')));
+  if (ambient) return { kind: "ready", reason: "early" };
 
-  if (early) return { kind: "ready", reason: "early" };
-
-  // Bound how long a line can sit unseen during continuous speech. Speech lines are
-  // already complete sentences (the writer flushes on `. ? !`), so a batch of them is
-  // coherent without a pause to confirm it — and without this bound the wait for that
-  // pause measured 30.7 s on average during a presentation.
-  //
-  // Speech only: a run of events is not something to react to, and the events that are
-  // have their own trigger above.
+  // Bound how long a line can sit unseen during continuous speech (see pollDwell).
+  // Speech only: a run of events is not something to react to.
   if (dwell > 0 && unread.filter(isSpeech).length >= dwell) {
     return { kind: "ready", reason: "dwell" };
   }
@@ -203,6 +207,16 @@ export async function runPoll(cfg: CopilotConfig, maxWaitSec = 60): Promise<void
     if (Number.isFinite(n)) lastInput = n;
   }
 
+  const emitFile = join(cfg.runtimeDir, "poll-last-emit");
+  const minIntervalMs = cfg.copilot.pollMinIntervalSec * 1000;
+  const sinceLastEmit = (): number => {
+    if (!existsSync(emitFile)) return Number.POSITIVE_INFINITY;
+    const t = parseInt(readFileSync(emitFile, "utf-8").trim(), 10);
+    // Missing, garbled or in the future (clock step) = no usable previous handover.
+    return Number.isFinite(t) && t <= Date.now() ? Date.now() - t : Number.POSITIVE_INFINITY;
+  };
+  const markEmit = (): void => writeFileSync(emitFile, String(Date.now()));
+
   const readAll = (): string[] =>
     existsSync(file) ? readFileSync(file, "utf-8").split("\n").filter(Boolean) : [];
   const readInputs = (): string[] =>
@@ -217,6 +231,7 @@ export async function runPoll(cfg: CopilotConfig, maxWaitSec = 60): Promise<void
     }
     lastInput = next;
     writeFileSync(inputStateFile, String(lastInput));
+    markEmit();
     return true;
   };
 
@@ -225,7 +240,7 @@ export async function runPoll(cfg: CopilotConfig, maxWaitSec = 60): Promise<void
     // Wall input first: it is an instruction, and it must also survive the capture's
     // exit — drain-before-dead, the same order the transcript side already paid for.
     if (drainInputs()) return;
-    const decision = pollDecision(captureAlive(cfg), readAll(), last, cfg.copilot.pollDwell);
+    const decision = pollDecision(captureAlive(cfg), readAll(), last, cfg.copilot.pollDwell, sinceLastEmit(), minIntervalMs);
     if (decision.kind === "dead") {
       process.stdout.write('{"type":"capture-dead"}\n');
       return;
@@ -238,7 +253,10 @@ export async function runPoll(cfg: CopilotConfig, maxWaitSec = 60): Promise<void
   const all = readAll();
   if (all.length > last) {
     const pending = filterLines(all.slice(last));
-    if (pending.length) process.stdout.write(pending.join("\n") + "\n");
+    if (pending.length) {
+      process.stdout.write(pending.join("\n") + "\n");
+      markEmit();
+    }
   }
   writeFileSync(stateFile, String(all.length));
 }

@@ -78,6 +78,13 @@ export interface CopilotPromptConfig {
    */
   pollDwell: number;
   /**
+   * Minimum seconds between two `poll` handovers for the AMBIENT triggers (question, urgent
+   * line, closing silence, `pollDwell`). Each handover wakes the consuming session once at
+   * its full context — measured 666 wakes in 24 h, 6% of a day's tokens. Instructions (fast
+   * lane, `command:true`, wall input) and the end of a capture are never held. `0` = off.
+   */
+  pollMinIntervalSec: number;
+  /**
    * Allow WebSearch/WebFetch during the meeting (background research, fact-checking a
    * claim against the outside world). Off by default: it costs seconds, and most
    * meetings only need the project's own knowledge.
@@ -904,6 +911,7 @@ export const DEFAULTS: Omit<CopilotConfig, "sonioxApiKey" | "projectRoot"> = {
     engagement: "reactive",
     maxLines: 3,
     pollDwell: 2,
+    pollMinIntervalSec: 60,
     allowWebResearch: false,
     acknowledge: true,
     drawing: { enabled: true, conventions: DEFAULT_DRAWING_CONVENTIONS },
@@ -1242,6 +1250,12 @@ export function loadConfig(projectRoot: string = process.cwd()): CopilotConfig {
         typeof copilot.pollDwell === "number" && Number.isFinite(copilot.pollDwell) && copilot.pollDwell >= 0
           ? Math.floor(copilot.pollDwell)
           : DEFAULTS.copilot.pollDwell,
+      pollMinIntervalSec:
+        typeof copilot.pollMinIntervalSec === "number" &&
+        Number.isFinite(copilot.pollMinIntervalSec) &&
+        copilot.pollMinIntervalSec >= 0
+          ? copilot.pollMinIntervalSec
+          : DEFAULTS.copilot.pollMinIntervalSec,
       allowWebResearch: copilot.allowWebResearch === true,
       acknowledge: copilot.acknowledge !== false,
       drawing: {

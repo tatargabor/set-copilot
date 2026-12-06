@@ -238,3 +238,28 @@ describe("runPoll drains wall input — drain-before-dead, at command priority",
     expect(readFileSync(join(dir, "wall-input-offset"), "utf-8").trim()).toBe("2");
   });
 });
+
+describe("pollDecision — minimum handover interval", () => {
+  const MIN = 60_000;
+  it("holds an ambient trigger inside the interval", () => {
+    expect(pollDecision(true, [QUESTION], 0, 0, 20_000, MIN)).toEqual({ kind: "wait" });
+    expect(pollDecision(true, [URGENT], 0, 0, 20_000, MIN)).toEqual({ kind: "wait" });
+    expect(pollDecision(true, [PLAIN, SILENCE], 0, 0, 20_000, MIN)).toEqual({ kind: "wait" });
+  });
+  it("holds the dwell trigger inside the interval", () => {
+    expect(pollDecision(true, [PLAIN, PLAIN], 0, 2, 5_000, MIN)).toEqual({ kind: "wait" });
+  });
+  it("releases ambient triggers once the interval has elapsed", () => {
+    expect(pollDecision(true, [QUESTION], 0, 0, 60_000, MIN)).toEqual({ kind: "ready", reason: "early" });
+  });
+  it("never holds a command or a fast-lane event", () => {
+    expect(pollDecision(true, [COMMAND], 0, 0, 1_000, MIN)).toEqual({ kind: "ready", reason: "early" });
+  });
+  it("never holds the end of a capture", () => {
+    expect(pollDecision(false, [QUESTION], 0, 0, 1_000, MIN)).toEqual({ kind: "ready", reason: "capture-gone" });
+  });
+  it("zero interval and an unknown last handover hold nothing", () => {
+    expect(pollDecision(true, [QUESTION], 0, 0, 1_000, 0)).toEqual({ kind: "ready", reason: "early" });
+    expect(pollDecision(true, [QUESTION], 0, 0, Number.POSITIVE_INFINITY, MIN)).toEqual({ kind: "ready", reason: "early" });
+  });
+});
