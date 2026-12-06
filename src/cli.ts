@@ -10,6 +10,7 @@
  *                            (skips inputs already recorded in the recovery ledger)
  *   recovery <sub>           the recovery ledger: status [--json] | claim | mark | abandon
  *   status                   is capture running? how many lines captured?
+ *   attach                   print the dir of the live meeting capture this session does not own
  *   backfill [--dry-run|--check]  save recordings that never reached the repo
  *   project <sub>            the project registry: list | add [path] | remove | scan
  *   meeting [--project p]    resolve a project, preflight with doctor, and hand
@@ -49,7 +50,7 @@ import {
   loadConfig, userConfigDir, CONFIG_FILENAME, keywordIndexPath, enrichedContextPath,
   digestMarkdownPath, type CopilotConfig,
 } from "./config.js";
-import { capturePidPath, captureAlive } from "./runtime-dir.js";
+import { capturePidPath, captureAlive, findLiveMeetingCaptures, statusHint } from "./runtime-dir.js";
 import { reportPreflight, runConfigPreflight } from "./config-preflight.js";
 import { handoverTranscriptOnce, lastTranscript, printTranscriptOnce, runRecordingHandover } from "./handover.js";
 import { kindOf } from "./recording-store.js";
@@ -90,13 +91,15 @@ async function main(): Promise<void> {
   // config that cannot be loaded makes `--check` silent (exit 0): a session start is not the
   // place to fail, and the next real command reports it.
   if (cmd && cmd !== "init" && cmd !== "help") {
-    const readOnly = cmd === "backfill" && (args.includes("--check") || args.includes("--dry-run"));
+    // `attach` is pure discovery: like `backfill --check` it must never migrate a config in passing.
+    const readOnly = (cmd === "backfill" && (args.includes("--check") || args.includes("--dry-run")))
+      || cmd === "attach";
     const pre = runConfigPreflight(process.cwd(), { dryRun: readOnly });
     if (readOnly) {
       if (pre.fatal) {
         if (args.includes("--check")) process.exit(0);
         console.error(`[set-copilot] ${pre.fatal}`);
-        process.exit(1);
+        process.exit(cmd === "attach" ? 3 : 1); // 3: exit 1 stays "no capture to attach to"
       }
     } else if (!reportPreflight(pre) && cmd !== "doctor") process.exit(1);
   }
@@ -118,6 +121,7 @@ async function main(): Promise<void> {
     case "transcript": return cmdTranscript(args);
     case "recovery": return cmdRecovery(args);
     case "status": return cmdStatus();
+    case "attach": return cmdAttach();
     case "backfill": {
       const { runBackfill } = await import("./recording-backfill.js");
       const mode = args.includes("--check") ? "check" : args.includes("--dry-run") ? "dry-run" : "run";
@@ -1292,6 +1296,34 @@ function cmdStatus(): void {
     ? readFileSync(out, "utf-8").split("\n").filter(Boolean).length
     : 0;
   console.log(`capture: ${running ? "running" : "stopped"} · transcript: ${out} (${lines} lines)`);
+  // A clear gives the session a new id (hence a new dir) while its capture keeps recording in the
+  // old one: say where, instead of leaving "stopped" as the whole truth.
+  if (!running) {
+    for (const line of statusHint(cfg.runtimeDir, findLiveMeetingCaptures(cfg.projectRoot, cfg.runtimeDir))) {
+      console.log(line);
+    }
+  }
+}
+
+/**
+ * `attach` — find the live meeting capture this session does not own (exit 0 prints its dir;
+ * 1 none; 2 several, listed on stderr; 3 unreadable config, handled before dispatch). Read-only:
+ * the caller opts in by using the printed dir as SET_COPILOT_DIR; nothing here touches a file or
+ * a process, and it never chooses between candidates.
+ */
+function cmdAttach(): void {
+  const cfg = loadConfig();
+  const found = findLiveMeetingCaptures(cfg.projectRoot, cfg.runtimeDir);
+  if (found.length === 0) {
+    console.error("[set-copilot] attach: no live meeting capture under .set/copilot/");
+    process.exit(1);
+  }
+  if (found.length > 1) {
+    console.error("[set-copilot] attach: several live meeting captures — choose one explicitly:");
+    for (const c of found) console.error(`  ${c.dir}  (pid ${c.pid})`);
+    process.exit(2);
+  }
+  console.log(found[0].dir);
 }
 
 // ---- project registry ------------------------------------------------------
@@ -1480,6 +1512,9 @@ set-copilot — voice dictation + meeting copilot for Claude Code
   set-copilot recovery abandon <file> --step review [--reason <text>]
                                    resolve a claim without completing it
   set-copilot status               capture state + transcript line count
+  set-copilot attach               print the runtime dir of the one live meeting capture under
+                                   .set/copilot/ (after a clear gave the session a new id);
+                                   exit 1 none, 2 several (listed), 3 bad config; read-only
   set-copilot backfill [--dry-run | --check]
                                    save the recordings under .set/copilot/ that have no
                                    content-identical copy in the repo, through the stop-time

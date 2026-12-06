@@ -78,7 +78,7 @@ repo with a public-host remote, and the fix is the `repo-visibility.json` `priva
   and never rotate `wall-events.jsonl` under a running wall.
 
 **4. Orphaned `mirror.pid`.** The file exists and the process does not — or it exists and the
-process IS alive in a dir whose session ended.
+process IS alive in a dir whose session ended. (Not an orphan when that dir holds a live meeting capture — after a clear a session may have adopted it with `set-copilot attach`; run `set-copilot attach` first and treat a dir it prints as in use.)
 
 - Consequence of a stale file: `set-copilot mirror-follow` refuses to start for that dir, so
   the next session in it mirrors nothing, silently. Consequence of a live orphan: it keeps

@@ -58,3 +58,17 @@ moving or re-owning a capture's dir; the set-core reload hook.
 Documented CLI reproduction, recorded at apply time in this file: start a detached capture under
 `SET_COPILOT_DIR=<tmp>/.set/copilot/A`, run `status` with `SET_COPILOT_DIR=<tmp>/.set/copilot/B`
 (before: `capture: stopped` only; after: plus the hint), then `attach`.
+
+### Recorded reproduction (apply, 2026-12-06)
+
+Temp project, a live `sleep` PID standing in for the capture in `.set/copilot/A` (`capture.output` →
+`transcript.jsonl`), caller's `SET_COPILOT_DIR` = `.set/copilot/B`, `SET_COPILOT_HOME` = tmp:
+
+- `status` in B before: `capture: stopped · transcript: …/B/dictation.jsonl (0 lines)` and nothing else.
+  After: the same line plus `a live meeting capture (pid N) records in …/A — run \`set-copilot attach\` to adopt it`.
+- `status` in A: `capture: running …`, no hint.
+- `attach` from B: prints `…/A`, exit 0; a before/after md5 of every file in the project is identical.
+- Two live dirs: exit 2, both on stderr, stdout empty. Capture killed: exit 1.
+- Not measured here (needs a real `/clear`): tasks 4.3 (session id seen by the SessionEnd hook) and
+  4.4 (does a poll Monitor survive `/clear`). The skill is written to be safe either way (explicit
+  `stop` on the adopted dir; re-arm only if the old Monitor is silent).

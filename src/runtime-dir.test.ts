@@ -8,12 +8,12 @@
  */
 
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  archivePrevious, capturePidPath, captureAlive, claimRuntimeDir, livePid, RuntimeDirBusyError,
+  archivePrevious, capturePidPath, captureAlive, claimRuntimeDir, findLiveMeetingCaptures, livePid, statusHint, RuntimeDirBusyError,
 } from "./runtime-dir.js";
 
 let dir: string;
@@ -152,5 +152,70 @@ describe("claimRuntimeDir", () => {
     const second = claimRuntimeDir({ runtimeDir: dir, output, log: quiet });
     expect(existsSync(second.pidFile)).toBe(true);
     second.release();
+  });
+});
+
+describe("findLiveMeetingCaptures", () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "attach-")); });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  function session(id: string, pid: number, output: string): string {
+    const d = join(root, ".set", "copilot", id);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "capture.pid"), String(pid));
+    writeFileSync(join(d, "capture.output"), join(d, output));
+    return d;
+  }
+
+  it("finds the one live meeting capture under another session id", () => {
+    const old = session("old-id", process.pid, "transcript.jsonl");
+    session("dead", deadPid(), "transcript.jsonl");
+    mkdirSync(join(root, ".set", "copilot", "mine"), { recursive: true });
+    expect(findLiveMeetingCaptures(root, join(root, ".set", "copilot", "mine")))
+      .toEqual([{ dir: old, pid: process.pid }]);
+  });
+
+  it("lists two live captures without choosing", () => {
+    session("a", process.pid, "transcript.jsonl");
+    session("b", process.pid, "transcript.jsonl");
+    expect(findLiveMeetingCaptures(root)).toHaveLength(2);
+  });
+
+  it("does not offer a live dictation", () => {
+    session("d", process.pid, "dictation.jsonl");
+    expect(findLiveMeetingCaptures(root)).toEqual([]);
+  });
+
+  it("leaves a stale PID file untouched and reports nothing", () => {
+    const d = session("stale", deadPid(), "transcript.jsonl");
+    expect(findLiveMeetingCaptures(root)).toEqual([]);
+    expect(existsSync(join(d, "capture.pid"))).toBe(true);
+  });
+
+  it("ignores an own dir outside the project's .set/copilot tree", () => {
+    const outside = mkdtempSync(join(tmpdir(), "attach-default-"));
+    try {
+      writeFileSync(join(outside, "capture.pid"), String(process.pid));
+      writeFileSync(join(outside, "capture.output"), join(outside, "transcript.jsonl"));
+      expect(findLiveMeetingCaptures(root, outside)).toEqual([]);
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  });
+
+  it("returns nothing when the project has no .set/copilot", () => {
+    expect(findLiveMeetingCaptures(root)).toEqual([]);
+  });
+});
+
+describe("statusHint", () => {
+  it("names each live capture elsewhere, never the token the skill re-arms on", () => {
+    const lines = statusHint("/p/.set/copilot/new", [{ dir: "/p/.set/copilot/old", pid: 7 }]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("/p/.set/copilot/old");
+    expect(lines[0]).toContain("set-copilot attach");
+    expect(lines[0]).not.toContain("capture: running");
+  });
+  it("is empty when the only live capture is the caller's own dir", () => {
+    expect(statusHint("/p/.set/copilot/a", [{ dir: "/p/.set/copilot/a", pid: 7 }])).toEqual([]);
   });
 });

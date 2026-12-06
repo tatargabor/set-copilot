@@ -54,6 +54,31 @@ Note what the gate does and does not cover: it checks **the follower being alive
 
 Off by default: without `mirror`, no marker exists, the hook is a no-op, and the chat-primary / wall-secondary separation stays.
 
+#### Resuming after a clear (the capture outlived the session)
+
+An automatic clear or compact gives this session a new `CLAUDE_CODE_SESSION_ID`, but a detached
+capture started earlier keeps recording in the OLD id's dir. Signs: you are told a meeting is in
+progress (or the user says so), `status` says `capture: stopped` in your own dir, and it prints a
+hint line naming another dir. Do NOT start a second capture. Run:
+
+```bash
+npx set-copilot attach
+```
+
+- **Exit 0, one dir printed** — that dir is now this meeting's runtime dir. Substitute it for
+  `$PWD/.set/copilot/${CLAUDE_CODE_SESSION_ID:-shared}` in EVERY later command, byte-identically:
+  `prompt`, `poll`, `status`, `stop`, `wall-emit`, the fork mandate — all of them. Reload the policy
+  (`prompt`), then re-arm the Phase 3 poll Monitor on that dir. If notifications from the earlier
+  Monitor still arrive, do not arm a second one (two pollers share one offset). The poll offset lives
+  in the dir, so nothing said in between is lost. One line to the user, no more.
+- **Exit 2 (several)** — list them to the user and ask which; attach to none until answered.
+- **Exit 1 (none)** — the capture is gone; tell the user, do not restart it unasked.
+- **The wall mirror is NOT resumed** by this: its follower takes the Claude session from the dir
+  name. Say so aloud if a mirror was running; chat-to-wall mirroring needs a fresh start.
+- This session's own SessionEnd `stop` points at its (empty) new-id dir, so it will not end the
+  adopted capture — run `stop` against the adopted dir yourself when the meeting ends
+  (`--max-minutes` is the backstop).
+
 #### Phase 0: Scope the runtime dir (do this in EVERY command below)
 
 Every `set-copilot` command in this skill — `digest`, `prompt`, `path`, `capture`, `poll`,
