@@ -2,7 +2,7 @@
 name: adversarial-code-reviewer
 description: Blind adversarial review of an OpenSpec change's PLAN against the real set-copilot code. Use after /opsx:propose and before /opsx:apply; launched by /opsx:review in parallel with rules-conformance-auditor, never shown that agent's output. Assumes the plan is wrong and tries to prove it with file:line evidence.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: sonnet
 effort: high
 color: red
 ---
