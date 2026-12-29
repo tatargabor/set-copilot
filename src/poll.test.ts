@@ -9,7 +9,7 @@
  * produced identical output.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { pollDecision } from "./poll.js";
 
@@ -261,5 +261,32 @@ describe("pollDecision — minimum handover interval", () => {
   it("zero interval and an unknown last handover hold nothing", () => {
     expect(pollDecision(true, [QUESTION], 0, 0, 1_000, 0)).toEqual({ kind: "ready", reason: "early" });
     expect(pollDecision(true, [QUESTION], 0, 0, Number.POSITIVE_INFINITY, MIN)).toEqual({ kind: "ready", reason: "early" });
+  });
+});
+
+describe("echo filter between voices", () => {
+  const say = (voice: number, text: string) => `{"ts":1,"speaker":"system","voice":${voice},"text":"${text}","final":true}`;
+
+  it("never compares two voices of one channel", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sc-poll-voice-"));
+    const all = [say(2, "No."), say(1, "We do not ship it on Friday.")];
+    writeFileSync(join(dir, "transcript.jsonl"), all.join("\n") + "\n");
+    const out: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((s) => (out.push(String(s)), true));
+    await runPoll({ runtimeDir: dir, transcriptOutput: join(dir, "transcript.jsonl"), copilot: { pollDwell: 1, pollMinIntervalSec: 0 } } as unknown as CopilotConfig, 1);
+    spy.mockRestore();
+    expect(out.join("").trim().split("\n")).toEqual(all);
+  });
+
+  it("still drops an echo within one voice, and between the mic and a voiced line", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sc-poll-voice-"));
+    const mic = '{"ts":1,"speaker":"mic","text":"Let us ship on Friday.","final":true}';
+    const all = [mic, say(1, "let us ship on friday"), say(1, "friday")];
+    writeFileSync(join(dir, "transcript.jsonl"), all.join("\n") + "\n");
+    const out: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((s) => (out.push(String(s)), true));
+    await runPoll({ runtimeDir: dir, transcriptOutput: join(dir, "transcript.jsonl"), copilot: { pollDwell: 1, pollMinIntervalSec: 0 } } as unknown as CopilotConfig, 1);
+    spy.mockRestore();
+    expect(out.join("").trim().split("\n")).toEqual([mic]);
   });
 });

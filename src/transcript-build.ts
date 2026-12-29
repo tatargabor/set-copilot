@@ -22,6 +22,8 @@
 export interface StitchLine {
   ts: number;
   speaker: string;
+  /** Which voice of a diarized channel spoke. */
+  voice?: number;
   /** The capturing machine's recorded label (speaker-label-recorded-at-capture), if any. */
   speakerName?: string;
   text: string;
@@ -52,6 +54,7 @@ export interface StitchEvent {
 
 export interface StitchedSentence {
   speaker: string;
+  voice?: number;
   /** The channel's recorded label, resolved at render ahead of the config map. */
   speakerName?: string;
   text: string;
@@ -137,6 +140,29 @@ const OVERLAP_WINDOW = 8;
  */
 const MAX_MERGED_SENTENCE = 600;
 
+/** A `voice` field as read from a file: a positive integer or nothing. */
+const voiceOf = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
+
+/**
+ * A voice silent for longer than this starts a new run. A channel's next fragment continues the
+ * same speech, but a voice's may be minutes away (a single misattributed word), and gluing the
+ * two would move the later sentence back to the stray word's time.
+ */
+const VOICE_RUN_GAP_MS = 10_000;
+
+/** One voice's rows, cut where it was silent long enough that nothing can continue. */
+function voiceRuns(rows: StitchLine[]): StitchLine[][] {
+  const runs: StitchLine[][] = [];
+  let prevEnd = -Infinity;
+  for (const row of rows) {
+    if (!runs.length || (row.startTs ?? row.ts) - prevEnd > VOICE_RUN_GAP_MS) runs.push([]);
+    runs[runs.length - 1]!.push(row);
+    prevEnd = row.ts;
+  }
+  return runs;
+}
+
 /**
  * Tolerant JSONL parse. A transcript can end in a half-written line (a capture killed
  * mid-append), and one bad line must never cost the other 1400 — so a parse failure is
@@ -179,6 +205,7 @@ export function parseLines(text: string): { lines: StitchLine[]; events: StitchE
       seq,
       ts: o.ts,
       speaker: o.speaker,
+      ...(voiceOf(o.voice) != null ? { voice: voiceOf(o.voice) } : {}),
       speakerName: typeof o.speakerName === "string" && o.speakerName.trim() ? o.speakerName.trim() : undefined,
       text: o.text,
       startTs: typeof o.startTs === "number" ? o.startTs : undefined,
@@ -425,7 +452,7 @@ export function markOverlaps(sentences: StitchedSentence[]): StitchedSentence[] 
     const hi = Math.min(sentences.length, i + OVERLAP_WINDOW + 1);
     for (let j = lo; j < hi; j++) {
       const o = sentences[j]!;
-      if (j !== i && o.speaker !== s.speaker && o.startTs < s.endTs && o.endTs > s.startTs) {
+      if (j !== i && (o.speaker !== s.speaker || o.voice !== s.voice) && o.startTs < s.endTs && o.endTs > s.startTs) {
         s.overlap = true;
         break;
       }
@@ -433,6 +460,9 @@ export function markOverlaps(sentences: StitchedSentence[]): StitchedSentence[] 
   }
   return sentences;
 }
+
+/** `#2` on a diarized voice, appended to whichever channel label applies. */
+const voiceSuffix = (s: StitchedSentence): string => (s.voice != null ? `#${s.voice}` : "");
 
 export const hhmmss = (ms: number): string => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -518,7 +548,7 @@ export function renderMarkdown(
     activeRedaction = null;
     // The recorded label is TERMINAL (speaker-label-recorded-at-capture): no later
     // machine's config — or --speakers override — may re-attribute it.
-    const who = s.speakerName ?? opts.speakers[s.speaker] ?? s.speaker;
+    const who = (s.speakerName ?? opts.speakers[s.speaker] ?? s.speaker) + voiceSuffix(s);
     lines.push(`**[${hhmmss(s.startTs)}] ${who}${s.overlap ? " ⇄" : ""}:** ${s.text}`);
   }
   return lines.join("\n\n") + "\n";
@@ -604,7 +634,8 @@ export function renderJsonl(
     activeRedaction = null;
     out.push(
       JSON.stringify({
-        speaker: s.speakerName ?? opts.speakers?.[s.speaker] ?? s.speaker,
+        speaker: (s.speakerName ?? opts.speakers?.[s.speaker] ?? s.speaker) + voiceSuffix(s),
+        ...(s.voice != null ? { voice: s.voice } : {}),
         text: s.text,
         startTs: s.startTs,
         endTs: s.endTs,
@@ -671,8 +702,17 @@ export function stitchTranscript(
   // One label per channel — the capture stamps it on every line, so the first non-empty
   // one is the channel's. The CHANNEL stays the grouping key; the label only renders.
   const labelOf = new Map(speakers.map((sp) => [sp, lines.find((l) => l.speaker === sp && l.speakerName)?.speakerName]));
-  const rebuilt = speakers
-    .flatMap((sp) => splitSentences(rebuildChannel(lines, sp, stats, { completeWords, pauseGapMs }), sp, labelOf.get(sp)));
+  // A diarized channel is rebuilt voice by voice, for the reason channels are rebuilt one by
+  // one: only the interleaving destroyed readability.
+  const rebuilt = speakers.flatMap((sp) => {
+    const own = lines.filter((l) => l.speaker === sp);
+    return [...new Set(own.map((l) => l.voice))].flatMap((voice) => {
+      const rows = own.filter((l) => l.voice === voice);
+      const rebuild = (run: StitchLine[]): StitchedSentence[] =>
+        splitSentences(rebuildChannel(run, sp, stats, { completeWords, pauseGapMs }), sp, labelOf.get(sp));
+      return voice == null ? rebuild(rows) : voiceRuns(rows).flatMap(rebuild).map((s) => ({ ...s, voice }));
+    });
+  });
   const sentences = unreliable
     // Recording order; no overlap marks — they would be read off the same broken clocks.
     ? rebuilt.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))

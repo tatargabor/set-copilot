@@ -10,7 +10,7 @@ context: |
   the only static check. Build with `npm run build` (tsc → dist/); bin + exports point
   at dist. `set-copilot doctor` verifies the audio chain + Soniox creds end-to-end.
 
-  Architecture: audio.ts (parec/sox → 16kHz s16le) → soniox-rt.ts (WS stt-rt-v5) →
+  Architecture: audio.ts (parec/sox → 16kHz s16le) → soniox-rt.ts (WS stt-rt-v6) →
   transcript-writer.ts (buffers, flushes JSONL on sentence/speaker-change/silence/
   overflow; tags each line speaker: "mic" | "system") → capture.ts. poll.ts long-polls
   the transcript for the meeting-copilot loop. Knowledge adapters in src/knowledge/.

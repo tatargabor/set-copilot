@@ -16,6 +16,7 @@
  * new error=/connected-for= fields name it); a GREEN probe during a storm means the
  * endpoint speaks and the loss is below L7 on the client side.
  */
+import { SONIOX_RT_MODEL } from "./soniox-rt.js";
 import WebSocket from "ws";
 
 export const SONIOX_RT_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
@@ -60,7 +61,7 @@ export async function runSonioxProbe(
       log(`[set-copilot] probe: handshake OPEN in ${handshakeMs}ms — sending the config with a DUMMY key (secret-free)`);
       ws.send(JSON.stringify({
         api_key: "DUMMY",
-        model: "stt-rt-v5",
+        model: SONIOX_RT_MODEL,
         language_hints: ["hu"],
         sample_rate: 16000,
         audio_format: "s16le",

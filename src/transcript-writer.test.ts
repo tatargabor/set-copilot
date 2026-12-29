@@ -312,3 +312,61 @@ describe("speakerName stamping (speaker-label-recorded-at-capture)", () => {
     expect("speakerName" in lines()[0]).toBe(false);
   });
 });
+
+describe("voices of a diarized channel", () => {
+  const say = (text: string, voice: number, ts = 0): TranscriptEvent => ({ ...token(text, "system", ts), voice });
+  const brief = () => lines().map((l) => [l.voice, l.text]);
+
+  it("keeps each voice's sentence whole across an interjection", () => {
+    writer = new TranscriptWriter(out);
+    writer.onTranscript(say("We decided to", 1, 1));
+    writer.onTranscript(say(" Yes.", 2, 2));
+    writer.onTranscript(say(" wait.", 1, 3));
+    expect(brief()).toEqual([[2, "Yes."], [1, "We decided to wait."]]);
+    expect(lines()[0]!.speaker).toBe("system");
+  });
+
+  it("keeps the rest of a word with the voice that started it, not a new capitalised word", () => {
+    writer = new TranscriptWriter(out);
+    writer.onTranscript(say("the spec", 1));
+    writer.onTranscript(say("ification", 2));
+    writer.onTranscript(say(".", 2));
+    writer.onTranscript(say(" or yes", 1));
+    writer.onTranscript(say("No.", 2));
+    expect(brief()).toEqual([[1, "the specification."], [2, "No."]]);
+  });
+
+  it("keeps numbers and suffixes with the voice that started them", () => {
+    writer = new TranscriptWriter(out);
+    writer.onTranscript(say("In 20", 1));
+    writer.onTranscript(say("26", 2));
+    writer.onTranscript(say("-ban.", 2));
+    expect(brief()).toEqual([[1, "In 2026-ban."]]);
+  });
+
+  it("keeps a word together after an overflow cut", () => {
+    writer = new TranscriptWriter(out, { maxBufferWords: 1 });
+    writer.onTranscript(say("the", 1));
+    writer.onTranscript(say(" spec", 1));
+    writer.onTranscript(say("ification.", 2));
+    expect(lines()[1]).toMatchObject({ voice: 1, cont: true, midWord: true });
+  });
+
+  it("forgets the previous voice at a reconnect", () => {
+    writer = new TranscriptWriter(out);
+    writer.onTranscript(say("half", 1, 5));
+    writer.writeEvent("reconnect", { speaker: "system" });
+    writer.onTranscript(say("other.", 3, 6));
+    expect(brief()).toEqual([[1, "half"], [undefined, undefined], [3, "other."]]);
+    expect(lines()[1]!.ts).toBe(5);
+  });
+
+  it("writes out every open voice at close", () => {
+    writer = new TranscriptWriter(out);
+    writer.onTranscript(say("first open", 1, 1));
+    writer.onTranscript(say(" Second open", 2, 2));
+    writer.close();
+    writer = null;
+    expect(brief()).toEqual([[1, "first open"], [2, "Second open"]]);
+  });
+});

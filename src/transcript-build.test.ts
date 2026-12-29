@@ -473,3 +473,40 @@ describe("recorded speaker labels (speaker-label-recorded-at-capture)", () => {
     expect(r.sentences.every((s) => s.speakerName === "gazda")).toBe(true);
   });
 });
+
+describe("diarized voices", () => {
+  const rows = [
+    { ts: 2000, startTs: 2000, speaker: "system", voice: 2, text: "Yes.", final: true },
+    { ts: 3000, startTs: 1000, speaker: "system", voice: 1, text: "We decided to wait.", final: true },
+  ];
+
+  it("labels each voice, keeps the channel's clock and marks their overlap", () => {
+    const r = stitchTranscript(parseLines(jsonl(rows)), { ...OPTS, speakers: { system: "Others" } })!;
+    expect(r.markdown).toContain("Others#1 ⇄:** We decided to wait.");
+    expect(r.markdown).toContain("Others#2 ⇄:** Yes.");
+    expect(JSON.parse(r.jsonl.split("\n")[0]!)).toMatchObject({ speaker: "Others#1", voice: 1 });
+  });
+
+  it("reassembles a voice split around another voice's line", () => {
+    const r = stitchTranscript(parseLines(jsonl([
+      { ts: 1000, speaker: "system", voice: 1, text: "We decided to", partial: true, final: true },
+      { ts: 2000, speaker: "system", voice: 2, text: "Yes.", final: true },
+      { ts: 3000, speaker: "system", voice: 1, text: "wait.", cont: true, final: true },
+    ])), OPTS)!;
+    expect(r.sentences.map((s) => [s.voice, s.text])).toEqual([[1, "We decided to wait."], [2, "Yes."]]);
+  });
+
+  it("does not glue a stray fragment to the same voice's much later sentence", () => {
+    const r = stitchTranscript(parseLines(jsonl([
+      { ts: 1000, speaker: "system", voice: 2, text: "not", partial: true, final: true },
+      { ts: 90000, speaker: "system", voice: 2, text: "later we ship.", cont: true, final: true },
+    ])), OPTS)!;
+    expect(r.sentences.map((s) => [s.startTs, s.text])).toEqual([[1000, "not"], [90000, "later we ship."]]);
+  });
+
+  it("leaves an unvoiced recording without a suffix or field", () => {
+    const r = stitchTranscript(parseLines(jsonl([{ ts: 1, speaker: "system", text: "Hi.", final: true }])), OPTS)!;
+    expect(r.markdown).toContain("] system:** Hi.");
+    expect(r.jsonl).not.toContain("voice");
+  });
+});

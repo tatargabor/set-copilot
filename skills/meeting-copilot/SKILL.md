@@ -225,6 +225,7 @@ Each notification is one batch of JSONL lines:
 {"type": "silence", "duration_ms": 3200, "ts": 12345}
 ```
 - `speaker: "mic"` = you (the person running the copilot); `speaker: "system"` = the other party.
+- `voice` (system lines) = which remote voice spoke: two numbers are usually two people (after a `reconnect` not necessarily), `system#2` in the stitched transcript. It is a hint, not an identity — real-time diarization misattributes sometimes, and after a `reconnect` the same person gets a new number. Never put a name on a number without a spoken cue.
 - `topics` = pre-matched keywords (entity names, feature terms, decision ids) from the keyword index. Present only when something matched — use it for instant routing.
 - `urgency: "high"` = the text contains problem indicators. Prioritize.
 - `question: true` = looks like a question that may need a knowledge-backed answer.

@@ -7,6 +7,8 @@ import type { TranscriptEvent } from "./soniox-rt.js";
 export interface TranscriptLine {
   ts: number;
   speaker: "mic" | "system";
+  /** Which voice of a diarized channel spoke (the system channel); absent elsewhere. */
+  voice?: number;
   text: string;
   final: boolean;
   /**
@@ -85,6 +87,35 @@ export interface TranscriptWriterOptions {
   speakerNames?: Record<string, string>;
 }
 
+/** One line buffer: a channel's, or one voice's on a diarized channel. */
+interface LineBuffer {
+  speaker: "mic" | "system";
+  voice?: number;
+  text: string;
+  tokenCount: number;
+  lastTs: number;
+  lastActivity: number;
+  /** Timestamp of the first token currently in the buffer */
+  startTs: number;
+  /** The last line written from this buffer was cut mid-utterance */
+  severed: boolean;
+  /** The buffer was refilled after a severed line — the next line continues it */
+  resuming: boolean;
+  /** The resumed text did not start at a word boundary (no leading space) */
+  resumedMidWord: boolean;
+  /** The last token ended in a letter or digit: the word may not be over */
+  openWord: boolean;
+}
+
+const bufferKey = (speaker: string, voice?: number): string =>
+  voice == null ? speaker : `${speaker}#${voice}`;
+
+/**
+ * The rest of a word or number, or punctuation (`-t`, `'s` included): no leading space, and
+ * not a capital or caseless letter.
+ */
+const CONTINUATION = /^(\p{Ll}|\p{N}|\p{P}+(\p{Ll}|\p{N}|\s*$))/u;
+
 const noopMatcher = (): string[] => [];
 
 /**
@@ -131,23 +162,9 @@ function compileDetector(sources: string[], kind: string): RegExp | null {
  */
 export class TranscriptWriter {
   private outputPath: string;
-  private buffers: Record<
-    "mic" | "system",
-    {
-      text: string;
-      tokenCount: number;
-      lastTs: number;
-      lastActivity: number;
-      /** Timestamp of the first token currently in the buffer */
-      startTs: number;
-      /** The last line written for this speaker was cut mid-utterance */
-      severed: boolean;
-      /** The buffer was refilled after a severed line — the next line continues it */
-      resuming: boolean;
-      /** The resumed text did not start at a word boundary (no leading space) */
-      resumedMidWord: boolean;
-    }
-  >;
+  private buffers = new Map<string, LineBuffer>();
+  /** Per channel, the voice the last token went to */
+  private lastVoice = new Map<"mic" | "system", number | undefined>();
   private silenceTimeoutMs: number;
   private maxBufferTokens: number;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -180,18 +197,6 @@ export class TranscriptWriter {
     this.fastLane = opts?.fastLane ? new FastLane(opts.fastLane) : null;
     this.speakerNames = opts?.speakerNames;
 
-    const emptyBuffer = () => ({
-      text: "",
-      tokenCount: 0,
-      lastTs: 0,
-      lastActivity: 0,
-      startTs: 0,
-      severed: false,
-      resuming: false,
-      resumedMidWord: false,
-    });
-    this.buffers = { mic: emptyBuffer(), system: emptyBuffer() };
-
     const dir = dirname(outputPath);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
@@ -205,7 +210,7 @@ export class TranscriptWriter {
     if (!event.isFinal) return;
     if (!event.text) return;
 
-    const buf = this.buffers[event.speaker];
+    const buf = this.bufferFor(event.speaker, this.voiceFor(event));
 
     // First token of a fresh buffer: remember when the utterance started, and — if the
     // previous line was severed — whether this token opens a new word. Soniox marks a
@@ -230,9 +235,10 @@ export class TranscriptWriter {
       }
     }
 
-    // Soniox RT v5 tokens include leading spaces for word boundaries.
+    // Soniox RT tokens include leading spaces for word boundaries.
     // Concatenate directly — do NOT join with extra spaces.
     buf.text += event.text;
+    buf.openWord = /[\p{L}\p{N}]$/u.test(event.text);
     buf.tokenCount++;
     buf.lastTs = event.timestampMs;
     buf.lastActivity = Date.now();
@@ -245,7 +251,7 @@ export class TranscriptWriter {
     const sentences = this.extractCompleteSentences(accumulated);
 
     if (sentences.completed.length > 0) {
-      this.writeLine(event.speaker, sentences.completed, buf);
+      this.writeLine(sentences.completed, buf);
       buf.text = sentences.remainder;
       buf.tokenCount = sentences.remainder ? 1 : 0;
       buf.startTs = sentences.remainder ? buf.lastTs : 0;
@@ -253,17 +259,59 @@ export class TranscriptWriter {
 
     // Safety flush if buffer is too long
     if (buf.tokenCount > this.maxBufferTokens) {
-      this.flushBuffer(event.speaker, { partial: true });
+      this.flushBuffer(buf, { partial: true });
     }
+  }
+
+  /**
+   * The voice a token belongs to. Real-time diarization switches labels temporarily, so the
+   * rest of a word (and its punctuation) stays with the voice that started it.
+   */
+  private voiceFor(event: TranscriptEvent): number | undefined {
+    const { speaker, text } = event;
+    let voice = event.voice;
+    if (this.lastVoice.has(speaker)) {
+      const prev = this.lastVoice.get(speaker);
+      if (voice !== prev && this.buffers.get(bufferKey(speaker, prev))?.openWord && CONTINUATION.test(text)) {
+        voice = prev;
+      }
+    }
+    this.lastVoice.set(speaker, voice);
+    return voice;
+  }
+
+  private bufferFor(speaker: "mic" | "system", voice: number | undefined): LineBuffer {
+    const key = bufferKey(speaker, voice);
+    let buf = this.buffers.get(key);
+    if (!buf) {
+      buf = {
+        speaker,
+        voice,
+        text: "",
+        tokenCount: 0,
+        lastTs: 0,
+        lastActivity: 0,
+        startTs: 0,
+        severed: false,
+        resuming: false,
+        resumedMidWord: false,
+        openWord: false,
+      };
+      this.buffers.set(key, buf);
+    }
+    return buf;
+  }
+
+  private lastSpeechTs(): number {
+    return Math.max(0, ...[...this.buffers.values()].map((b) => b.lastTs));
   }
 
   private checkSilence(): void {
     const now = Date.now();
-    for (const speaker of ["mic", "system"] as const) {
-      const buf = this.buffers[speaker];
+    for (const buf of this.buffers.values()) {
       if (buf.text.length > 0 && buf.lastActivity > 0) {
         if (now - buf.lastActivity > this.silenceTimeoutMs) {
-          this.flushBuffer(speaker, { partial: true });
+          this.flushBuffer(buf, { partial: true });
         }
       }
     }
@@ -274,8 +322,7 @@ export class TranscriptWriter {
       this.lastEventAt > 0 &&
       !this.silenceEmitted &&
       now - this.lastEventAt > this.silenceTimeoutMs &&
-      !this.buffers.mic.text &&
-      !this.buffers.system.text
+      [...this.buffers.values()].every((b) => !b.text)
     ) {
       this.writeSilence(now - this.lastEventAt);
       this.silenceEmitted = true;
@@ -313,13 +360,12 @@ export class TranscriptWriter {
    * this speaker's next line. The buffer remembers that (`severed`) so the resuming
    * line can record whether it picked up mid-word.
    */
-  private flushBuffer(speaker: "mic" | "system", opts: { partial?: boolean } = {}): void {
-    const buf = this.buffers[speaker];
+  private flushBuffer(buf: LineBuffer, opts: { partial?: boolean } = {}): void {
     if (!buf.text) return;
 
     const text = buf.text.trim();
     if (text) {
-      this.writeLine(speaker, text, buf, { partial: opts.partial });
+      this.writeLine(text, buf, { partial: opts.partial });
       if (opts.partial) buf.severed = true;
     }
     buf.text = "";
@@ -327,13 +373,10 @@ export class TranscriptWriter {
     buf.startTs = 0;
   }
 
-  private writeLine(
-    speaker: "mic" | "system",
-    text: string,
-    buf: { lastTs: number; startTs: number; resuming: boolean; resumedMidWord: boolean },
-    opts: { partial?: boolean } = {},
-  ): void {
+  private writeLine(text: string, buf: LineBuffer, opts: { partial?: boolean } = {}): void {
+    const { speaker } = buf;
     const line: TranscriptLine = { ts: buf.lastTs, speaker, text, final: true };
+    if (buf.voice != null) line.voice = buf.voice;
     // The capturing machine's label, stamped at capture time (speaker-label-recorded-at-
     // capture): who spoke is a fact of the capture, and no later machine's config may
     // re-attribute it. A channel with no label writes no field at all — never an empty one.
@@ -394,7 +437,7 @@ export class TranscriptWriter {
     const event: SilenceEvent = {
       type: "silence",
       duration_ms: durationMs,
-      ts: Math.max(this.buffers.mic.lastTs, this.buffers.system.lastTs),
+      ts: this.lastSpeechTs(),
     };
     appendFileSync(this.outputPath, JSON.stringify(event) + "\n");
   }
@@ -406,10 +449,19 @@ export class TranscriptWriter {
    * rather than reading an unbroken transcript that quietly skipped a minute.
    */
   writeEvent(type: string, fields: Record<string, unknown> = {}): void {
+    // A new stream's voices are new: nothing on it continues the old stream's word.
+    if (type === "reconnect") {
+      this.lastVoice.delete(fields.speaker as "mic" | "system");
+      // The old stream's voices will never be heard from again (new numbers): write them out
+      // now, so words spoken before the drop do not land after the "may be missing" marker.
+      for (const buf of this.buffers.values()) {
+        if (buf.speaker === fields.speaker && buf.voice != null) this.flushBuffer(buf, { partial: true });
+      }
+    }
     const event = {
       type,
       ...fields,
-      ts: Math.max(this.buffers.mic.lastTs, this.buffers.system.lastTs),
+      ts: this.lastSpeechTs(),
     };
     appendFileSync(this.outputPath, JSON.stringify(event) + "\n");
   }
@@ -419,12 +471,14 @@ export class TranscriptWriter {
       clearInterval(this.timer);
       this.timer = null;
     }
-    this.flushBuffer("mic");
-    this.flushBuffer("system");
+    // Oldest first, so the file stays in speaking order where it can.
+    for (const buf of [...this.buffers.values()].sort((a, b) => a.startTs - b.startTs)) {
+      this.flushBuffer(buf);
+    }
     // A speaker cut off mid-instruction gets the abandonment recorded rather than the
     // span vanishing with the process.
     if (this.fastLane) {
-      const ts = Math.max(this.buffers.mic.lastTs, this.buffers.system.lastTs);
+      const ts = this.lastSpeechTs();
       for (const ev of this.fastLane.close(ts)) this.writeFastLaneEvent(ev);
     }
   }

@@ -185,7 +185,7 @@ export async function runCapture(opts: CaptureOptions = {}): Promise<void> {
     console.log(`[set-copilot] STT backend: whisper (local) — ${cfg.whisper.model}`);
   } else if (useRt) {
     micClient = new SonioxRtClient(soniox, "mic");
-    if (!micOnly) sysClient = new SonioxRtClient(soniox, "system");
+    if (!micOnly) sysClient = new SonioxRtClient({ ...soniox, diarize: true }, "system");
   } else {
     micClient = new SonioxChunkClient(soniox, "mic", 10_000);
     if (!micOnly) sysClient = new SonioxChunkClient(soniox, "system", 10_000);

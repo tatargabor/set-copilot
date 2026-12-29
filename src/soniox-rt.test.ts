@@ -184,3 +184,44 @@ describe("soniox reconnect timeline", () => {
     expect(got[0]!.timestampMs).toBeLessThanOrEqual(5_000);
   });
 });
+
+describe("speaker diarization on the system channel", () => {
+  const run = (speaker: "mic" | "system", diarize: boolean) => {
+    const c = new SonioxRtClient({ apiKey: "k", sampleRate: 16000, diarize }, speaker);
+    const got: { voice?: number }[] = [];
+    c.on("transcript", (e) => got.push(e));
+    c.on("error", () => {});
+    c.connect();
+    return got;
+  };
+  const say = (socket: number, ...labels: (string | undefined)[]) =>
+    sockets[socket]!.emit("message", JSON.stringify({ tokens: labels.map((l) => ({ text: " x", is_final: true, speaker: l })) }));
+
+  it("asks for diarization only when told to, on stt-rt-v6", () => {
+    run("system", true);
+    run("mic", false);
+    sockets[0]!.open();
+    sockets[1]!.open();
+    const [sys, mic] = sockets.map((s) => JSON.parse(String(s.sent[0])));
+    expect(sys).toMatchObject({ model: "stt-rt-v6", enable_speaker_diarization: true });
+    expect(mic.enable_speaker_diarization).toBeUndefined();
+  });
+
+  it("turns string labels into voice numbers, and a bad label into none", () => {
+    const got = run("system", true);
+    sockets[0]!.open();
+    say(0, "1", "2", undefined, "abc");
+    expect(got.map((e) => e.voice)).toEqual([1, 2, undefined, undefined]);
+  });
+
+  it("never reuses a voice number after a reconnect", () => {
+    const got = run("system", true);
+    sockets[0]!.open();
+    say(0, "1", "2");
+    sockets[0]!.emit("close", 1006, Buffer.from(""));
+    vi.advanceTimersByTime(500);
+    sockets[1]!.open();
+    say(1, "1");
+    expect(got.map((e) => e.voice)).toEqual([1, 2, 3]);
+  });
+});

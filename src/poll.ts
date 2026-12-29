@@ -27,8 +27,9 @@ function normalize(text: string): string {
  */
 function filterLines(lines: string[]): string[] {
   const out: string[] = [];
-  let p1 = "";
-  let p2 = "";
+  type Prev = { s: string; speaker?: string; voice?: string };
+  let p1: Prev | undefined;
+  let p2: Prev | undefined;
   for (const line of lines) {
     // Non-speech events carry no "text" — pass them through instead of letting the
     // dedup below drop them. A reconnect marker in particular MUST reach the copilot:
@@ -49,14 +50,19 @@ function filterLines(lines: string[]): string[] {
     const m = line.match(/"text":"((?:[^"\\]|\\.)*)"/);
     const s = normalize(m?.[1] ?? "");
     if (!s) continue;
-    if ((p1 && (p1.includes(s) || s.includes(p1))) || (p2 && (p2.includes(s) || s.includes(p2)))) {
-      p2 = p1;
-      p1 = s;
-      continue;
-    }
+    const cur: Prev = {
+      s,
+      speaker: line.match(/"speaker":"(\w+)"/)?.[1],
+      voice: line.match(/"voice":(\d+)/)?.[1],
+    };
+    // Two voices of one channel are two people, never an echo of each other: a short "No."
+    // would otherwise swallow the other person's "We do not ship it."
+    const echoOf = (p: Prev | undefined): boolean =>
+      !!p && !(p.speaker === cur.speaker && p.voice !== cur.voice) && (p.s.includes(s) || s.includes(p.s));
+    const echo = echoOf(p1) || echoOf(p2);
     p2 = p1;
-    p1 = s;
-    out.push(line);
+    p1 = cur;
+    if (!echo) out.push(line);
   }
   return out;
 }

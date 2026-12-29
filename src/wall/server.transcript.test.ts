@@ -126,3 +126,13 @@ describe("transcript page", () => {
     expect((await get(port, "/api/transcript")).status).toBe(404);
   });
 });
+
+describe("transcript page voices", () => {
+  it("gives each voice its own key and label", async () => {
+    const f = transcriptFile();
+    appendFileSync(f, JSON.stringify({ ts: 1, speaker: "system", voice: 2, text: "Hi", final: true }) + "\n");
+    const port = await start(f);
+    const r = await get(port, "/api/transcript");
+    expect(r.body.lines[0]).toMatchObject({ speaker: "system#2", label: "Others#2" });
+  });
+});

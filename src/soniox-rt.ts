@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 export interface TranscriptToken {
   text: string;
   is_final: boolean;
-  speaker?: number;
+  speaker?: number | string;
   start_ms?: number;
   end_ms?: number;
 }
@@ -14,13 +14,19 @@ export interface TranscriptEvent {
   text: string;
   isFinal: boolean;
   timestampMs: number;
+  /** Which voice of a diarized channel spoke, unique for this client's whole life. */
+  voice?: number;
 }
 
 interface SonioxRtOptions {
   apiKey: string;
   language?: string;
   sampleRate?: number;
+  /** Ask the service to tell the voices of this stream apart (real-time only). */
+  diarize?: boolean;
 }
+
+export const SONIOX_RT_MODEL = "stt-rt-v6";
 
 /** How long a socket may go without answering a ping before we call it dead. */
 const PING_INTERVAL_MS = 20_000;
@@ -76,6 +82,13 @@ export class SonioxRtClient extends EventEmitter {
   private sampleRate: number;
   private speaker: "mic" | "system";
   private startTime: number = 0;
+  private diarize: boolean;
+  /**
+   * The service numbers speakers from 1 on every connection, so a new stream's numbers are
+   * offset past the highest one used: two people are never silently merged under one number.
+   */
+  private voiceBase = 0;
+  private voiceMax = 0;
 
   /** True once finalize()/close() ran: an intentional teardown must not reconnect. */
   private closing = false;
@@ -107,6 +120,7 @@ export class SonioxRtClient extends EventEmitter {
     this.language = opts.language || "hu";
     this.sampleRate = opts.sampleRate || 16000;
     this.speaker = speaker;
+    this.diarize = opts.diarize === true;
   }
 
   connect(): void {
@@ -132,12 +146,14 @@ export class SonioxRtClient extends EventEmitter {
     ws.on("open", () => {
       const config = {
         api_key: this.apiKey,
-        model: "stt-rt-v5",
+        model: SONIOX_RT_MODEL,
         language_hints: [this.language],
         sample_rate: this.sampleRate,
         audio_format: "s16le",
         num_channels: 1,
+        ...(this.diarize ? { enable_speaker_diarization: true } : {}),
       };
+      this.voiceBase = this.voiceMax;
       ws.send(JSON.stringify(config));
 
       const wasDown = this.downSince > 0;
@@ -180,6 +196,7 @@ export class SonioxRtClient extends EventEmitter {
               text: token.text,
               isFinal: token.is_final,
               timestampMs: this.tokenTime(token.start_ms),
+              ...this.voiceOf(token),
             };
             this.emit("transcript", event);
           }
@@ -234,6 +251,14 @@ export class SonioxRtClient extends EventEmitter {
       }
       this.scheduleReconnect(`socket closed (code=${code}${reason.length ? `, ${reason}` : ""})`);
     });
+  }
+
+  private voiceOf(token: TranscriptToken): { voice?: number } {
+    const n = Number(token.speaker);
+    if (!this.diarize || !Number.isInteger(n) || n < 1) return {};
+    const voice = this.voiceBase + n;
+    this.voiceMax = Math.max(this.voiceMax, voice);
+    return { voice };
   }
 
   private elapsedMs(): number {

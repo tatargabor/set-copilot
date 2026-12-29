@@ -1345,10 +1345,12 @@ export class WallServer {
     // The recording's own label wins (speaker-label-recorded-at-capture): the serving
     // machine's map answers a different microphone.
     const recorded = typeof o.speakerName === "string" && o.speakerName.trim() ? o.speakerName.trim() : undefined;
+    // A diarized voice is its own speaker on the page: own colour, own turn.
+    const voice = typeof o.voice === "number" && Number.isInteger(o.voice) && o.voice > 0 ? `#${o.voice}` : "";
     return {
       ts: typeof o.ts === "number" ? o.ts : 0,
-      speaker,
-      label: recorded ?? tp.speakers[speaker] ?? speaker,
+      speaker: speaker + voice,
+      label: (recorded ?? tp.speakers[speaker] ?? speaker) + voice,
       text,
       cont: o.cont === true,
       midWord: o.midWord === true,

@@ -42,7 +42,7 @@ describe("soniox probe", () => {
     const config = JSON.parse(String(sockets[0]!.sent[0]));
     expect(sockets[0]!.url).toBe(SONIOX_RT_URL);
     expect(config.api_key).toBe("DUMMY"); // the secret-free promise, pinned
-    expect(config.model).toBe("stt-rt-v5");
+    expect(config.model).toBe("stt-rt-v6");
     sockets[0]!.answer({ error_code: 401, error_type: "unauthenticated" });
     const r = await p;
     expect(r.ok).toBe(true);
