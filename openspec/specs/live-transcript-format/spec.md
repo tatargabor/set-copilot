@@ -11,13 +11,13 @@ events share the stream.
 ### Requirement: A channel's speech is cut into lines by that channel's own rules
 
 The writer SHALL accumulate only final, non-empty recognised tokens, buffered per channel
-(`mic`, `system`), and SHALL write a channel's buffer as a line on exactly one of three
+(`mic`, `system`) and per voice on a diarized channel, and SHALL write such a buffer as a line on exactly one of three
 conditions:
 
 - **a sentence boundary** — a terminator (`.`, `?`, `!`, `…`) followed by whitespace or at the
   end of the buffer; the line carries every complete sentence up to the last such terminator,
   and the remainder stays buffered;
-- **that channel's own silence** — no new final token from that channel for more than the
+- **that buffer's own silence** — no new final token in that buffer for more than the
   silence timeout (3 s);
 - **overflow** — the buffer holding more than the token cap (80 tokens).
 
@@ -52,7 +52,8 @@ never reach a line.
 
 ### Requirement: A speaker change never flushes the other channel
 
-Speech on one channel SHALL NOT cause the other channel's buffer to be written. Each channel's
+Speech on one channel or voice SHALL NOT cause another channel's or voice's buffer to be
+written. Each
 buffer SHALL be bounded only by its own sentence, silence and overflow rules.
 
 This replaced a "natural turn-taking" flush that only holds for a single diarized stream. With
@@ -100,7 +101,7 @@ so a reader that wants the conversation in spoken order sorts on `startTs`.
 ### Requirement: A cut without a sentence boundary is marked, and so is how it resumes
 
 A line written by the silence or overflow rule SHALL carry `"partial":true`. The next line
-written for the same channel SHALL carry `"cont":true`, and SHALL additionally carry
+written for the same channel and voice SHALL carry `"cont":true`, and SHALL additionally carry
 `"midWord":true` when its first token did not begin with whitespace — meaning the two lines'
 adjoining words are halves of one word. A line written on a sentence boundary SHALL carry
 neither `partial` nor, unless it resumes a partial line, `cont`.
@@ -223,7 +224,7 @@ another person in a meeting, and a false positive costs a wasted reaction.
 
 ### Requirement: One silence event is written per silence period
 
-Once any final token has arrived, and when both channels' buffers are empty and no final token
+Once any final token has arrived, and when every buffer is empty and no final token
 has arrived on any channel for more than the silence timeout, the writer SHALL append exactly one
 `{"type":"silence","duration_ms":N,"ts":T}` event, where `duration_ms` is how long the silence
 had lasted when written and `ts` is the timestamp of the last speech before it. No further
@@ -280,3 +281,42 @@ speech.
 
 - **WHEN** no label is configured for the channel and a line is flushed
 - **THEN** the line carries no `speakerName` field at all — not an empty one
+
+### Requirement: A voiced line names its voice
+
+A line cut from diarized speech SHALL carry `voice`, a positive integer, beside the unchanged
+`speaker`. A line with no voice SHALL carry no such field.
+
+#### Scenario: A remote line
+
+- **WHEN** the system channel's voice 2 finishes `We agree.`
+- **THEN** the line has `speaker: "system"` and `voice: 2`
+
+### Requirement: Each voice is cut by its own rules
+
+Each channel-and-voice SHALL have its own buffer: a change of voice SHALL NOT write another
+voice's buffer, and `partial`, `cont` and `midWord` refer to the same voice's previous line.
+
+#### Scenario: An interjection by another voice
+
+- **WHEN** voice 1 has buffered `we decided to` and voice 2 says ` Yes.`
+- **THEN** voice 2's line is written and voice 1's buffer keeps accumulating
+
+### Requirement: A continuation token stays with the previous voice
+
+A token SHALL be added to the channel's previous voice, whatever voice the service reports,
+when that voice's last token ended in a letter or digit and the new token has no leading space
+and starts with a lowercase letter or a digit, or is punctuation alone or followed by one. This holds also after that voice's
+buffer was cut by silence or overflow. Scripts without case are never reassigned by a letter.
+A reconnect of the channel SHALL write its voiced buffers as `partial` before the reconnect
+event and forget the previous voice.
+
+#### Scenario: The label flips inside a word
+
+- **WHEN** voice 1 has buffered ` spec` and the next token `ification.` is labelled voice 2
+- **THEN** voice 1's line reads `specification.`
+
+#### Scenario: A new voice that starts with a capital
+
+- **WHEN** voice 1 has buffered ` yes` and voice 2's next token is `No.`
+- **THEN** `No.` is voice 2's

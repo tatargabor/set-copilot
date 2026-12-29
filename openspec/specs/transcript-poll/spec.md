@@ -155,7 +155,8 @@ Before a batch is returned, or counted toward an early return or a drain, the po
   `...`) SHALL be dropped;
 - a speech line whose reduced text contains, or is contained in, the reduced text of either of
   the two non-empty speech lines before it in the same batch (kept or dropped) SHALL be dropped as a mic/system echo,
-  regardless of which channel spoke it;
+  regardless of which channel spoke it — except that two lines of the SAME channel with
+  different `voice` are never compared: they are two people, not an echo;
 - any other line with no `text` SHALL be dropped.
 
 The reduction SHALL keep letters and digits of every script; an accent-blind or Latin-only
@@ -181,6 +182,12 @@ reduction would collapse non-Latin text to nothing and make every line look like
 
 - **WHEN** the capture has exited and every unread line is dropped by the filter
 - **THEN** the poll reports the capture as dead rather than returning an empty batch
+
+#### Scenario: A short answer by another voice drops nothing
+
+- **WHEN** a batch holds `system` voice 2 `No.` followed by `system` voice 1
+  `We do not ship it on Friday.`
+- **THEN** both lines are returned
 
 ### Requirement: The poll checks for new lines every 250 ms
 

@@ -9,11 +9,12 @@ sentences, merges them on speaking order, and emits both a Markdown transcript f
 readers and a sentence-level JSONL for machine consumers.
 
 ## Requirements
+
 ### Requirement: Fragmented transcript lines are reconstructed into whole sentences
 
 The system SHALL reconstruct the capture's fragmented transcript lines into whole
 sentences. Because a channel's fragments are complete *within* that channel, the system
-SHALL rebuild each channel's text independently first, split that text into sentences,
+SHALL rebuild each channel's text — each voice's, on a diarized channel — independently first, split that text into sentences,
 and only then merge the finished sentences from both channels into one stream. The system
 SHALL NOT attempt to reassemble across channels, which would interleave halves of two
 different utterances.
@@ -186,7 +187,7 @@ hours.
 
 ### Requirement: Overlapping speech and connection losses are marked
 
-The system SHALL mark a sentence whose time span overlaps a sentence from the other channel,
+The system SHALL mark a sentence whose time span overlaps a sentence from another channel or voice,
 and SHALL render a `reconnect` event as a visible warning at its position in the transcript,
 naming the gap. Non-speech events that carry no text (such as `silence`) SHALL be skipped.
 A reader SHALL NOT be able to mistake a transcript with a transcription hole for a complete
@@ -213,6 +214,11 @@ they would be read off the same broken clocks; reconnect warnings SHALL still be
 
 - **WHEN** the recording-order fallback applies to an input
 - **THEN** no sentence in the output is marked as overlapping
+
+#### Scenario: Two voices of one channel overlap
+
+- **WHEN** a `system` voice 1 sentence's span overlaps a `system` voice 2 sentence's span
+- **THEN** both are marked as overlapping
 
 ### Requirement: The stitch emits a readable and a structured artifact
 
@@ -363,8 +369,9 @@ by the label itself or an explicit `--speakers` override names it: the label was
 machine that heard the voice, and every later machine's config answers a different microphone.
 A line without a recorded `speakerName` SHALL keep today's behaviour: the stitching machine's
 config maps the channel, falling back to the raw channel name. The label SHALL ride beside the
-channel, not replace it: grouping, overlap marking and rotation repair SHALL continue to work
-on the channel, so a degenerate config that resolves both channels to one label degrades
+channel, not replace it: grouping and overlap marking SHALL continue to work on the
+channel and voice, and rotation repair on the channel; a voice number is appended to whichever
+label applies, so a degenerate config that resolves both channels to one label degrades
 cosmetically (one name rendered twice) and never merges the channels' rebuild.
 
 #### Scenario: A recorded label wins over the stitching machine's config
@@ -391,3 +398,17 @@ cosmetically (one name rendered twice) and never merges the channels' rebuild.
   the two channels' speech overlaps
 - **THEN** the sentences remain distinct per channel with their overlap marked, and both render
   under the shared label
+
+### Requirement: Each voice is reassembled and labelled on its own
+
+The stitch SHALL reassemble sentences per channel-and-voice, and SHALL label a voiced
+sentence `<channel label>#<voice>` in the readable and the structured artifact, the latter
+also carrying `voice`. `<channel label>` is the recorded `speakerName`, else the configured
+name, else the channel. Clock-rotation repair and its restart count stay per channel. A voice silent for more than 10 s SHALL NOT be joined to its
+next fragment. A recording with no voice SHALL stitch as before.
+
+#### Scenario: Two voices interleaved
+
+- **WHEN** system voice 1's sentence is split around a sentence of voice 2
+- **THEN** the artifact holds voice 1's sentence whole, labelled `system#1`, and voice 2's
+  labelled `system#2`

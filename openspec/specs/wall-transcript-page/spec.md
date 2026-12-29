@@ -7,6 +7,7 @@ server over an idempotent byte-offset cursor, so a reload, a sleeping laptop or 
 connection recovers by simply asking again.
 
 ## Requirements
+
 ### Requirement: The transcript page is opt-in by route
 
 The transcript page SHALL be served only when `wall.transcriptPage.route` is a string starting
@@ -139,3 +140,15 @@ matching palette; otherwise the OS light/dark preference applies).
 - **WHEN** more than 5000 fragments have arrived
 - **THEN** the oldest turns are removed until the count is within budget, and the current turn
   is kept
+
+### Requirement: The page tells voices apart
+
+The transcript page SHALL treat each channel-and-voice as its own speaker, labelled
+`<channel label>#<voice>`, where the channel label is the recorded `speakerName`, else the
+configured name, else the channel. The line's `speaker` key SHALL be `<channel>#<voice>`, so a
+change of voice opens a new turn.
+
+#### Scenario: A voiced line
+
+- **WHEN** a transcript line has `speaker: "system"` and `voice: 2`
+- **THEN** the page's line is labelled `system#2`
