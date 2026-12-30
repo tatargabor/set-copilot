@@ -7,6 +7,7 @@ sounds that ship as code rather than binary assets, can be replaced by the opera
 never delay the command that plays them.
 
 ## Requirements
+
 ### Requirement: Start and stop tones are directional
 
 The system SHALL play a start tone that rises (G5 → C6) and a stop tone that falls (C6 → G5), so
@@ -104,3 +105,18 @@ mark it critical on Linux and play the platform's warning sound.
 
 - **WHEN** `notify "Alert" "body" --critical` runs on Linux
 - **THEN** a critical-urgency notification is shown and the warning sound is played
+
+### Requirement: Notification text is always literal
+
+`notify` SHALL hand the title and the body to the platform's notifier as given, whatever
+characters they hold. No part of either SHALL be interpreted as script or as an option.
+
+#### Scenario: Quotes and backslashes on macOS
+
+- **WHEN** `notify` runs on macOS with a body that holds quotes and backslashes
+- **THEN** the body is passed as one string whose value equals the given text
+
+#### Scenario: A body that starts with a dash on Linux
+
+- **WHEN** `notify` runs on Linux with the body `-x marks the spot`
+- **THEN** the notification is raised with that body
