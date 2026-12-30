@@ -270,3 +270,19 @@ share a voice number.
 - **WHEN** voices 1 and 2 were heard, the socket reconnects, and the new stream reports
   speaker `"1"`
 - **THEN** the event carries voice 3
+
+### Requirement: The real-time key is sent with the connection
+
+Every real-time WebSocket, a reconnect included, SHALL send the API key in the connection's
+`Authorization: Bearer <key>` header. The start message SHALL NOT carry a key.
+`set-copilot probe` SHALL authenticate the same way with its dummy key.
+
+#### Scenario: A connection opens
+
+- **WHEN** a real-time channel connects or reconnects
+- **THEN** the connection carries the header and the start message holds no key
+
+#### Scenario: The probe on a healthy path
+
+- **WHEN** `set-copilot probe` runs and the service refuses the dummy key in band with 401
+- **THEN** the probe reports the path healthy and exits 0
