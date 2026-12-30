@@ -378,6 +378,8 @@ export interface CopilotConfig {
     /** Optional custom sound files for the start/stop signal (any format paplay/afplay plays) */
     toneStart: string;
     toneEnd: string;
+    /** Tell the voices on the mic apart in a meeting capture; dictation never does. */
+    diarizeMic: boolean;
   };
   knowledge: KnowledgeConfig;
   copilot: CopilotPromptConfig;
@@ -897,7 +899,7 @@ export const DEFAULTS: Omit<CopilotConfig, "sonioxApiKey" | "projectRoot"> = {
   sonioxMode: "rt",
   sttBackend: "soniox",
   whisper: { bin: "whisper-cli", model: "" },
-  audio: { micSource: "", monitorSource: "", sampleRate: 16000, toneStart: "", toneEnd: "" },
+  audio: { micSource: "", monitorSource: "", sampleRate: 16000, toneStart: "", toneEnd: "", diarizeMic: true },
   knowledge: {
     adapter: "markdown",
     sources: [],
@@ -1218,6 +1220,7 @@ export function loadConfig(projectRoot: string = process.cwd()): CopilotConfig {
       sampleRate: audio.sampleRate ?? DEFAULTS.audio.sampleRate,
       toneStart: audio.toneStart || DEFAULTS.audio.toneStart,
       toneEnd: audio.toneEnd || DEFAULTS.audio.toneEnd,
+      diarizeMic: audio.diarizeMic !== false,
     },
     knowledge: {
       adapter: knowledge.adapter ?? DEFAULTS.knowledge.adapter,

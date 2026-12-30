@@ -156,11 +156,18 @@ export function loadRedactions(path: string): RedactionWindow[] {
     .map((r) => ({ from: r.from, to: r.to, reason: r.reason }));
 }
 
+/** Voice numbers, not people: a reconnect gives the same person a new number. */
+function voiceStatus({ count, reconnects }: { count: number; reconnects: number }): string {
+  if (!count) return "not separated";
+  return reconnects ? `${count} (${reconnects} reconnect${reconnects > 1 ? "s" : ""})` : `${count}`;
+}
+
 export function formatStats(a: StitchArtifacts): string {
   const s = a.stats;
   return (
     `[stitch] ${basename(a.input)}: segments=${s.segments} sentences=${s.sentences} · ` +
     `word boundaries: exact=${s.exact} guessed=${s.guessed} (of those glued=${s.healed})` +
-    (s.rotated ? " · capture rotation repaired" : "")
+    (s.rotated ? " · capture rotation repaired" : "") +
+    ` · voices: ${Object.entries(s.voices).map(([channel, v]) => `${channel}=${voiceStatus(v)}`).join(" ")}`
   );
 }

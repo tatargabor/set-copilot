@@ -238,6 +238,8 @@ Resolution order, later wins: built-in defaults → `~/.config/set-copilot/set-c
 
 `micSource` / `monitorSource` are device names. List them with `npx set-copilot sources`; **empty means the system default**, which is the right answer more often than a pinned name.
 
+In a meeting, the people sharing one microphone are told apart (`mic#1`, `mic#2` in the transcript), like the voices on the other side (real-time Soniox only, not the chunked mode or whisper). If this machine's mic only ever hears you, set `audio.diarizeMic` to `false`. Dictation is never split. `set-copilot transcript --stats` says per channel how many voices were separated.
+
 #### A device name belongs to the machine, not to the repo
 
 `micSource` / `monitorSource` name **hardware**. Put them in the user-level config — one per machine — and keep them out of the committed project config:

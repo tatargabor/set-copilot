@@ -224,8 +224,8 @@ Each notification is one batch of JSONL lines:
 {"ts": 12345, "speaker": "mic", "text": "...", "final": true, "topics": ["Example Partner", "invoice"], "urgency": "high", "question": true}
 {"type": "silence", "duration_ms": 3200, "ts": 12345}
 ```
-- `speaker: "mic"` = you (the person running the copilot); `speaker: "system"` = the other party.
-- `voice` (system lines) = which remote voice spoke: two numbers are usually two people (after a `reconnect` not necessarily), `system#2` in the stitched transcript. It is a hint, not an identity — real-time diarization misattributes sometimes, and after a `reconnect` the same person gets a new number. Never put a name on a number without a spoken cue.
+- `speaker: "mic"` = this machine's microphone: the operator, and whoever else sits in the room; `speaker: "system"` = the other party.
+- `voice` = which voice of that channel spoke: two numbers are usually two people (after a `reconnect` not necessarily), `mic#2` / `system#2` in the stitched transcript. The numbers of the two channels are unrelated. With a named mic, `Name#2` is a voice heard at that person's microphone, not necessarily that person. No `voice` = not separated: do not assume one person. It is a hint, not an identity — real-time diarization misattributes sometimes, and after a `reconnect` the same person gets a new number. Never put a name on a number without a spoken cue.
 - `topics` = pre-matched keywords (entity names, feature terms, decision ids) from the keyword index. Present only when something matched — use it for instant routing.
 - `urgency: "high"` = the text contains problem indicators. Prioritize.
 - `question: true` = looks like a question that may need a knowledge-backed answer.

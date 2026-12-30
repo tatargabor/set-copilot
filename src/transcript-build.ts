@@ -112,6 +112,8 @@ export interface StitchStats {
    * more means the clocks cannot be trusted and the output is in recording order.
    */
   clockRepairs: number;
+  /** Per channel with speech: how many voice numbers its lines carry (0 = not separated). */
+  voices: Record<string, { count: number; reconnects: number }>;
 }
 
 export interface StitchResult {
@@ -739,6 +741,10 @@ export function stitchTranscript(
       healed: stats.healed,
       rotated: rotationAt != null,
       clockRepairs: repairs,
+      voices: Object.fromEntries(speakers.map((sp) => [sp, {
+        count: new Set(lines.filter((l) => l.speaker === sp && l.voice != null).map((l) => l.voice)).size,
+        reconnects: events.filter((e) => e.type === "reconnect" && e.speaker === sp).length,
+      }])),
     },
   };
 }

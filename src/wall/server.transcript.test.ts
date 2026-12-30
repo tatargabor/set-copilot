@@ -135,4 +135,12 @@ describe("transcript page voices", () => {
     const r = await get(port, "/api/transcript");
     expect(r.body.lines[0]).toMatchObject({ speaker: "system#2", label: "Others#2" });
   });
+
+  it("labels a voice on the mic the same way", async () => {
+    const f = transcriptFile();
+    appendFileSync(f, JSON.stringify({ ts: 1, speaker: "mic", voice: 1, text: "Hi", final: true }) + "\n");
+    const port = await start(f, { transcriptPage: { ...page, speakers: {} } });
+    const r = await get(port, "/api/transcript");
+    expect(r.body.lines[0]).toMatchObject({ speaker: "mic#1", label: "mic#1" });
+  });
 });

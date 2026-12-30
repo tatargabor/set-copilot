@@ -7,7 +7,7 @@ import type { TranscriptEvent } from "./soniox-rt.js";
 export interface TranscriptLine {
   ts: number;
   speaker: "mic" | "system";
-  /** Which voice of a diarized channel spoke (the system channel); absent elsewhere. */
+  /** Which voice of a diarized channel spoke; absent on a channel that is not diarized. */
   voice?: number;
   text: string;
   final: boolean;

@@ -722,6 +722,15 @@ describe("loadConfig — per-machine keys resolve from the machine first", () =>
     expect(loadConfig(project).audio.micSource).toBe("proj-mic");
   });
 
+  it("separates the voices on the mic unless a literal false says otherwise, the machine's first", () => {
+    expect(loadConfig(project).audio.diarizeMic).toBe(true);
+    writeCfg(project, { audio: { diarizeMic: "false" } });
+    expect(loadConfig(project).audio.diarizeMic).toBe(true);
+    writeCfg(project, { audio: { diarizeMic: true } });
+    writeCfg(userHome, { audio: { diarizeMic: false } });
+    expect(loadConfig(project).audio.diarizeMic).toBe(false);
+  });
+
   it("the machine's speaker label wins; the project's other labels survive", () => {
     writeCfg(userHome, { transcript: { speakers: { mic: "Bob" } } });
     writeCfg(project, { transcript: { speakers: { mic: "Alice", system: "Others on the call" } } });

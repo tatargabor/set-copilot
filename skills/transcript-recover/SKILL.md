@@ -102,11 +102,12 @@ answer the operator needs as much as "this one is guesswork".
 Both are properties of the *recording*, not bugs to fix here. A reader who is not told about
 them reads a jumble as one person's words.
 
-1. **More than one speaker on a channel.** A diarized recording carries `voice` on its `system`
-   lines (`system#1`, `system#2` in the stitched files): treat the voices as separable, the
-   numbers as a hint (they misattribute sometimes, and change after a reconnect). Without
-   `voice`, the `system` channel carries whatever the machine
-   played, so two remote participants talking over each other land on it as one speaker. The
+1. **More than one speaker on a channel.** A diarized channel carries `voice` on its
+   lines (`mic#1`, `system#2` in the stitched files): treat the voices as separable, the
+   numbers as a hint (they misattribute sometimes, and change after a reconnect). The `--stats`
+   line says it per channel: `voices: mic=2 system=not separated`; it counts voice numbers, not
+   people. Without `voice`, a channel carries everyone it heard, so two people talking over
+   each other land on it as one speaker. The
    stitch interleaves them faithfully, because the identity is simply not in the file. Spot it
    by: fragments that alternate between two voices mid-topic, an unusually high
    `guessed`/`glued` count, and sentences that contradict themselves within a few lines. When

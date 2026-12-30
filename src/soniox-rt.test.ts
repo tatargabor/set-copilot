@@ -202,7 +202,7 @@ describe("soniox reconnect timeline", () => {
   });
 });
 
-describe("speaker diarization on the system channel", () => {
+describe("speaker diarization", () => {
   const run = (speaker: "mic" | "system", diarize: boolean) => {
     const c = new SonioxRtClient({ apiKey: "k", sampleRate: 16000, diarize }, speaker);
     const got: { voice?: number }[] = [];
@@ -225,10 +225,12 @@ describe("speaker diarization on the system channel", () => {
   });
 
   it("turns string labels into voice numbers, and a bad label into none", () => {
-    const got = run("system", true);
-    sockets[0]!.open();
-    say(0, "1", "2", undefined, "abc");
-    expect(got.map((e) => e.voice)).toEqual([1, 2, undefined, undefined]);
+    for (const [i, speaker] of (["system", "mic"] as const).entries()) {
+      const got = run(speaker, true);
+      sockets[i]!.open();
+      say(i, "1", "2", undefined, "abc");
+      expect(got.map((e) => e.voice)).toEqual([1, 2, undefined, undefined]);
+    }
   });
 
   it("never reuses a voice number after a reconnect", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LevelMeter, SPEECH_RMS_THRESHOLD } from "./capture.js";
+import { LevelMeter, shouldDiarizeMic, SPEECH_RMS_THRESHOLD } from "./capture.js";
 
 /** s16le mono buffer of a constant-amplitude square wave — rms equals the amplitude. */
 function tone(amplitude: number, samples = 16_000): Buffer {
@@ -44,5 +44,13 @@ describe("LevelMeter — bytes say the pipe is open, rms says what came through 
     const m = new LevelMeter();
     expect(m.rms).toBe(0);
     expect(m.maxRms).toBe(0);
+  });
+});
+
+describe("shouldDiarizeMic", () => {
+  it("is on for a meeting, off when the machine says so, and never on for a dictation", () => {
+    expect(shouldDiarizeMic(false, { diarizeMic: true })).toBe(true);
+    expect(shouldDiarizeMic(false, { diarizeMic: false })).toBe(false);
+    expect(shouldDiarizeMic(true, { diarizeMic: true })).toBe(false);
   });
 });

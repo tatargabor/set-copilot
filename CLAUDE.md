@@ -54,8 +54,9 @@ Claude Code session  ←  set-copilot poll (long-poll)  ←┘
 
   **A speaker change must never flush the other channel.** It did until 2026-07-26, on a "natural turn-taking" assumption that only holds for a *single diarized* stream. The two channels are independent: speech genuinely overlaps, and the constant backchannel ("mhm", "aha") on one channel cut the other's sentence wherever the token stream happened to stand — i.e. mid-word. Measured on a 3-hour two-channel recording: **460 mid-word cuts**, 44% immediately after a cross-channel interjection. Dictation (`--mic-only`) never showed it because the system client is not even constructed, which is why it stayed hidden.
 
-  The real-time `system` channel is diarized (`system-speaker-diarization`): its lines carry
-  `voice`, `speaker` stays `system`, each voice has its own buffer (same reason as the
+  Both real-time channels of a meeting are diarized (`system-speaker-diarization`,
+  `mic-speaker-diarization`; the mic unless `audio.diarizeMic` is `false`, a dictation never):
+  their lines carry `voice`, `speaker` stays `mic` / `system`, each voice has its own buffer (same reason as the
   cross-channel rule), the rest of a word stays with the voice that started it, and voice
   numbers are offset after a reconnect so two streams never share one.
 

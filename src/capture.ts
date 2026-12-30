@@ -118,6 +118,14 @@ export const SPEECH_RMS_THRESHOLD = 300;
  */
 const GAIN_WARN_PERCENT = 75;
 
+/**
+ * Several people can share one mic in a meeting; a dictation is one person's instruction, and a
+ * wrong voice change would only cut it up.
+ */
+export function shouldDiarizeMic(micOnly: boolean, audio: { diarizeMic: boolean }): boolean {
+  return !micOnly && audio.diarizeMic;
+}
+
 export async function runCapture(opts: CaptureOptions = {}): Promise<void> {
   const cfg = loadConfig();
 
@@ -184,7 +192,7 @@ export async function runCapture(opts: CaptureOptions = {}): Promise<void> {
     if (!micOnly) sysClient = new WhisperLocalClient(whisper, "system", 10_000);
     console.log(`[set-copilot] STT backend: whisper (local) — ${cfg.whisper.model}`);
   } else if (useRt) {
-    micClient = new SonioxRtClient(soniox, "mic");
+    micClient = new SonioxRtClient({ ...soniox, diarize: shouldDiarizeMic(micOnly, cfg.audio) }, "mic");
     if (!micOnly) sysClient = new SonioxRtClient({ ...soniox, diarize: true }, "system");
   } else {
     micClient = new SonioxChunkClient(soniox, "mic", 10_000);

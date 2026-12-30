@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { artifactPaths, parseSpeakerMap, resolveInputs } from "./transcript-stitch-run.js";
+import { artifactPaths, formatStats, parseSpeakerMap, resolveInputs } from "./transcript-stitch-run.js";
+import { stitchText } from "./transcript-build.js";
 
 let dir: string;
 
@@ -96,5 +97,27 @@ describe("parseSpeakerMap", () => {
       mic: "Host",
       system: "Partner",
     });
+  });
+});
+
+describe("voices in the stats line", () => {
+  const stats = (...rows: object[]) => {
+    const r = stitchText(rows.map((x) => JSON.stringify(x)).join("\n"))!;
+    return formatStats({ input: "t.jsonl", markdown: "", structured: "", stats: r.stats });
+  };
+  const said = (speaker: string, ts: number, voice?: number) =>
+    ({ ts, speaker, text: `Line ${ts}.`, final: true, ...(voice ? { voice } : {}) });
+
+  it("counts a separated channel and names one that was not", () => {
+    expect(stats(said("mic", 1, 1), said("mic", 2, 2), said("system", 3)))
+      .toMatch(/voices: mic=2 system=not separated$/);
+  });
+
+  it("names the reconnects of that channel only, and only beside a count", () => {
+    const drop = (speaker: string, ts: number) => ({ type: "reconnect", speaker, ts });
+    expect(stats(said("mic", 1, 1), said("mic", 2, 2), drop("mic", 2), said("mic", 3, 3)))
+      .toMatch(/voices: mic=3 \(1 reconnect\)$/);
+    expect(stats(said("mic", 1, 1), said("system", 2), drop("system", 2), said("system", 3)))
+      .toMatch(/voices: mic=1 system=not separated$/);
   });
 });

@@ -487,6 +487,12 @@ describe("diarized voices", () => {
     expect(JSON.parse(r.jsonl.split("\n")[0]!)).toMatchObject({ speaker: "Others#1", voice: 1 });
   });
 
+  it("labels the voices of an unnamed mic mic#1 and mic#2", () => {
+    const r = stitchTranscript(parseLines(jsonl(rows.map((x) => ({ ...x, speaker: "mic" })))), { ...OPTS, speakers: {} })!;
+    expect(r.markdown).toContain("mic#1 ⇄:** We decided to wait.");
+    expect(r.markdown).toContain("mic#2 ⇄:** Yes.");
+  });
+
   it("reassembles a voice split around another voice's line", () => {
     const r = stitchTranscript(parseLines(jsonl([
       { ts: 1000, speaker: "system", voice: 1, text: "We decided to", partial: true, final: true },
