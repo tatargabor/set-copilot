@@ -64,6 +64,7 @@ import {
 import {
   formatStats, loadRedactions, parseSpeakerMap, resolveInputs, stitchArtifactsExist, stitchFile,
 } from "./transcript-stitch-run.js";
+import { appleScriptString } from "./applescript.js";
 import { playTone } from "./tones.js";
 import {
   discoverProjects, loadRegistry, lookupProjects,
@@ -1448,17 +1449,13 @@ function sleepMs(ms: number): void {
 function notify(title: string, body: string, critical: boolean): void {
   const os = platform();
   if (os === "darwin") {
-    const script = `display notification ${q(body)} with title ${q(title)}`;
+    const script = `display notification ${appleScriptString(body)} with title ${appleScriptString(title)}`;
     run("osascript", ["-e", script]);
     if (critical) run("afplay", ["/System/Library/Sounds/Sosumi.aiff"]);
   } else if (os === "linux") {
     run("notify-send", ["-t", "30000", ...(critical ? ["-u", "critical"] : []), title, body]);
     if (critical) run("paplay", ["/usr/share/sounds/freedesktop/stereo/dialog-warning.oga"]);
   }
-}
-
-function q(s: string): string {
-  return `"${s.replace(/"/g, '\\"')}"`;
 }
 
 /** Fire-and-forget spawn; returns false if the binary is missing */
