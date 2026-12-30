@@ -15,7 +15,7 @@ class FakeSocket extends EventEmitter {
   static OPEN = 1;
   readyState = 0;
   sent: unknown[] = [];
-  constructor(public url: string) {
+  constructor(public url: string, public opts?: unknown) {
     super();
     sockets.push(this);
   }
@@ -47,6 +47,23 @@ function client() {
   c.on("error", () => {});
   return { c, got };
 }
+
+describe("the key travels with the connection", () => {
+  it("is in the header of every socket, a reconnect included, and never in the start message", () => {
+    const c = new SonioxRtClient({ apiKey: "secret\r\n", sampleRate: 16000 }, "mic");
+    c.on("error", () => {});
+    c.connect();
+    sockets[0]!.open();
+    sockets[0]!.emit("close", 1006, Buffer.from(""));
+    vi.advanceTimersByTime(500);
+    sockets[1]!.open();
+    expect(sockets).toHaveLength(2);
+    for (const s of sockets) {
+      expect(s.opts).toEqual({ headers: { Authorization: "Bearer secret" } });
+      expect(String(s.sent[0])).not.toMatch(/api_key|secret/);
+    }
+  });
+});
 
 describe("soniox refusals (2026-11-19, balance exhausted)", () => {
   const refusal = (code: number, type: string) =>

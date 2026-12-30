@@ -116,7 +116,7 @@ export class SonioxRtClient extends EventEmitter {
 
   constructor(opts: SonioxRtOptions, speaker: "mic" | "system") {
     super();
-    this.apiKey = opts.apiKey;
+    this.apiKey = opts.apiKey.trim(); // a stray line end is illegal in a header
     this.language = opts.language || "hu";
     this.sampleRate = opts.sampleRate || 16000;
     this.speaker = speaker;
@@ -135,7 +135,9 @@ export class SonioxRtClient extends EventEmitter {
       old.on("error", () => { /* a socket being discarded may still error; nothing to do */ });
       try { old.terminate(); } catch { /* already closed */ }
     }
-    const ws = new WebSocket(url);
+    // The key travels with the connection: from 2027-01-15 Soniox refuses a stream that carries
+    // it only in the start message.
+    const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${this.apiKey}` } });
     this.ws = ws;
     // Fresh attempt, fresh diagnostics: the previous socket's error must never be
     // reported as the new one's cause.
@@ -145,7 +147,6 @@ export class SonioxRtClient extends EventEmitter {
 
     ws.on("open", () => {
       const config = {
-        api_key: this.apiKey,
         model: SONIOX_RT_MODEL,
         language_hints: [this.language],
         sample_rate: this.sampleRate,

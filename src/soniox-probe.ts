@@ -47,7 +47,10 @@ export async function runSonioxProbe(
 
     // The DUMMY key is the point: this probe must never carry a real secret, so it can
     // run from any checkout, any session, without touching .env.
-    const ws = new WebSocket(SONIOX_RT_URL, { handshakeTimeout: HANDSHAKE_TIMEOUT_MS });
+    const ws = new WebSocket(SONIOX_RT_URL, {
+      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
+      headers: { Authorization: "Bearer DUMMY" },
+    });
 
     const timer = setTimeout(() => {
       finish({
@@ -58,9 +61,8 @@ export async function runSonioxProbe(
 
     ws.on("open", () => {
       const handshakeMs = Date.now() - startedAt;
-      log(`[set-copilot] probe: handshake OPEN in ${handshakeMs}ms — sending the config with a DUMMY key (secret-free)`);
+      log(`[set-copilot] probe: handshake OPEN in ${handshakeMs}ms — sent a DUMMY key (secret-free), now the config`);
       ws.send(JSON.stringify({
-        api_key: "DUMMY",
         model: SONIOX_RT_MODEL,
         language_hints: ["hu"],
         sample_rate: 16000,
