@@ -7,9 +7,11 @@ comes from what was said in a meeting, so it must always stay text.
 
 ## What Changes
 
-- On macOS the title and the body are escaped completely: any text is shown as it was given.
+- On macOS the title and the body are escaped completely.
+- On Linux a title or body that starts with a dash is no longer read as an option of the notifier
+  (measured: `Unknown option`, and no notification).
 
-Not affected: Linux, which passes both as separate arguments.
+Not affected: markup such as `<b>` in the body, which some Linux notification servers render.
 
 ## Capabilities
 

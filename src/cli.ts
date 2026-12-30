@@ -1453,7 +1453,7 @@ function notify(title: string, body: string, critical: boolean): void {
     run("osascript", ["-e", script]);
     if (critical) run("afplay", ["/System/Library/Sounds/Sosumi.aiff"]);
   } else if (os === "linux") {
-    run("notify-send", ["-t", "30000", ...(critical ? ["-u", "critical"] : []), title, body]);
+    run("notify-send", ["-t", "30000", ...(critical ? ["-u", "critical"] : []), "--", title, body]);
     if (critical) run("paplay", ["/usr/share/sounds/freedesktop/stereo/dialog-warning.oga"]);
   }
 }

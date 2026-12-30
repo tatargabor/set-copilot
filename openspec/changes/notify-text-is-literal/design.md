@@ -13,6 +13,8 @@ and the backslash.
 - **Escape the backslash first, then the quote.** The other order escapes its own escapes.
 - **The escaping is its own pure function**, so it is unit-tested on every platform.
 
+- **On Linux an end-of-options mark precedes the title**, so neither text can be an option.
+
 ## Risks / Trade-offs
 
 - [A line break inside the text] → allowed in such a literal; it stays a line break.
